@@ -11,6 +11,10 @@ Use this skill for editable pixel and particle entities and whenever **creating,
 
 For a personal agent, a returning resident or an expanding setting, follow [the brief through the next visit](references/agent-worlds.md). Start with one finished moment. Keep entity identities, uses and the current publication available for the next request. For a share-only request, use [selected drawings and offline playback](../../docs/SPRITE_PLAN.md#share-selected-drawings) when the source already contains the intended frames.
 
+## Returning to an existing project
+
+Start with the [short editing path](references/revise.md). Run `node scripts/revise.mjs inspect PROJECT` from this skill for the active source, locks, checks and palette sharing. Use `recolor` for whole layers. For a placed rig, request [selected joints and world positions](references/revise.md#inspect-a-surface-rig). Once the candidate plays, use `handoff` for the factual note and [optional motion checks](references/revise.md#check-a-saved-action). Preserve the brief, original cameras and clocks. Record your visual judgments separately.
+
 ## Creative decisions
 
 - Start from the user's intent, references and the work already in the project. Infer proportions, shape language, palette, lighting and detail density from those sources. Treat missing direction as room for judgment. Let deliberate departures serve the intended effect.
@@ -57,7 +61,7 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 
 For a measured character, building, plant or articulated object, use [construction and handoff](references/measured-assets.md). It covers source ownership, editable mesh import, stable point sampling and the next local edit. Use it selectively. A palette correction on an existing sprite needs only the original layer and its keys.
 
-Check `voxlet schema --list` first. Start with `voxlet schema entity-source --example` (`voxlet schema entity-v5 --example` on the 1.2.0 CLI) or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
+For a new entity, check `voxlet schema --list` first. Start with `voxlet schema entity-source --example` (`voxlet schema entity-v5 --example` on the 1.2.0 CLI) or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
 
 For continuous control, first read project `history` and `describe`. Match the installed capabilities to the source version, existing drivers, part locks and axis. Follow [one guarded surface edit](./references/driver-edits.md) to reuse a parameter or trial a new one, then compare the same pose at half, full, zero and after clearing the override.
 

@@ -19,6 +19,8 @@ When a transition needs new art, use [a reference strip](../../docs/SPRITE_PLAN.
 
 ## Block the event
 
+For a rigid surface pose, use the optional [coordinate and joint helpers](references/pose.md) to place anchors or convert between local and world space. For existing motion, [inspect the saved pose](../voxlet-craft/references/revise.md#inspect-a-surface-rig) and [measure contacts on playback](../voxlet-craft/references/revise.md#check-a-saved-action).
+
 1. Place the key silhouettes and contact poses in the delivery camera first. Mark what holds still, what follows, what obscures the transition and what must be visible again. For an entrance, inspect the first visible edge. A tiny object already on screen can look like a pop when it scales up.
 2. Establish the time of contact, peak change and release. Use a parent for rigid attachment and independent keys for lag or overlap. Add anticipation or settling only if it clarifies weight or intent. Compare the raw movement with and without camera motion.
 3. Use [incoming easing and paths](../../docs/MOTION.md) for continuous motion. Timing controls *when*. Spatial controls determine *where*. Use tangent orientation for a travelling object with a clear forward direction. If the object's facing must stay stable through a stop or turn, key its rotation directly.
