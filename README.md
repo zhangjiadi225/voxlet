@@ -4,17 +4,14 @@
 
 [**Play the demos**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en) · [**Open Studio**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&studio=style-particle) · [**Quick start**](#quick-start) · [Website](https://zhangjiadi225.github.io/voxlet/) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
 
-| [![A butterfly with blue and gold particle wings][wings]][flight] | [<picture><source media="(prefers-color-scheme: dark)" srcset="https://zhangjiadi225.github.io/voxlet/playground/playground/featured-qingqiu-lake.png"><img src="https://zhangjiadi225.github.io/voxlet/playground/playground/featured-qingqiu.png" alt="Nine Tails and the spirits of Starfall Lake"></picture>][spirits] | [![A neon harbor with a railway bridge][port]][city] |
-| :---: | :---: | :---: |
-| [**Flight of light**][flight]<br>Watch wings scatter and reform. | [**Starfall Lake**][spirits]<br>See ten creatures transform. | [**Vertical city**][city]<br>Ride the night train. |
+[![A barge approaches Rainbow Bridge as crowds gather along the Bian River](https://zhangjiadi225.github.io/voxlet/playground/playground/bianhe-particles.png)][qingming]
 
-Open a scene in a **WebGPU** browser. With reduced motion enabled, press the gold play button. [Explore all five works and the Qingming scroll](docs/studio/README.md).
+**[Qingming · The Bian River][qingming]** · 40-second real-time tour · Requires WebGPU · [Non-commercial artwork](showcase/scenes/qingming-living-scroll/NOTICE.md)
 
+[qingming]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=qingming
 [flight]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=particle
 [spirits]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=qingqiu&spirit=lake
 [city]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=isometric
-[wings]: https://zhangjiadi225.github.io/voxlet/playground/playground/featured-particle.png
-[port]: https://zhangjiadi225.github.io/voxlet/playground/playground/featured-isometric.png
 
 ## Quick Start
 
@@ -123,4 +120,4 @@ Web playback requires WebGPU. On iOS and Android, native builds fetch and verify
 
 ### License
 
-The engine, SDKs, apps and [official examples](examples/) use the [MIT license](LICENSE). Community assets under [`showcase/`](showcase/NOTICE.md), including [Qingming](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=qingming), are **strictly non-commercial**.
+The engine, SDKs, apps and [official examples](examples/) use the [MIT license](LICENSE). Community assets under [`showcase/`](showcase/NOTICE.md), including [Qingming][qingming], are **strictly non-commercial**.

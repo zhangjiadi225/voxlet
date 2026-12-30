@@ -4,17 +4,14 @@
 
 [**试玩作品**](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh) · [**编辑场景**](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&studio=style-particle) · [**快速接入**](#快速开始) · [官网](https://zhangjiadi225.github.io/voxlet/) · [文档](docs/README.md) · [English](README.md)
 
-| [![蓝金色粒子组成的蝶翼][wings]][flight] | [<picture><source media="(prefers-color-scheme: dark)" srcset="https://zhangjiadi225.github.io/voxlet/playground/playground/featured-qingqiu-lake.png"><img src="https://zhangjiadi225.github.io/voxlet/playground/playground/featured-qingqiu.png" alt="万灵泽中的九尾与神兽"></picture>][spirits] | [![霓虹灯下的港口与铁路桥][port]][city] |
-| :---: | :---: | :---: |
-| [**流光蝶**][flight]<br>看蝶翼坍缩成盘，再聚拢成形 | [**万灵泽**][spirits]<br>看十只幼兽依次进化 | [**垂直都市**][city]<br>跟着列车穿过雨夜港口 |
+[![汴河两岸商铺林立，漕船正驶向人群熙攘的虹桥](https://zhangjiadi225.github.io/voxlet/playground/playground/bianhe-particles.png)][qingming]
 
-点图进入实时演出。浏览器需支持 **WebGPU**（网页图形接口）。如果系统开启了「减少动态效果」，点金色播放按钮即可开始。[查看五件作品和《清明上河图》的玩法](docs/studio/README.md)。
+**[清明上河图 · 汴河行旅][qingming]** · 40 秒实时巡游 · 需支持 WebGPU（网页图形接口） · [素材仅限非商用](showcase/scenes/qingming-living-scroll/NOTICE.md)
 
+[qingming]: https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&show=qingming
 [flight]: https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&show=particle
 [spirits]: https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&show=qingqiu&spirit=lake
 [city]: https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&show=isometric
-[wings]: https://zhangjiadi225.github.io/voxlet/playground/playground/featured-particle.png
-[port]: https://zhangjiadi225.github.io/voxlet/playground/playground/featured-isometric.png
 
 ## 快速开始
 
@@ -123,4 +120,4 @@ npx voxlet render-qa public/actor.vxc --out qa --sprite-qa
 
 ### 开源协议
 
-引擎、开发包、应用和[官方示例](examples/)采用 [MIT 协议](LICENSE)。[`showcase/`](showcase/NOTICE.md) 中的社区素材（含[《清明上河图》](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&show=qingming)）**严格仅限非商用**。
+引擎、开发包、应用和[官方示例](examples/)采用 [MIT 协议](LICENSE)。[`showcase/`](showcase/NOTICE.md) 中的社区素材（含[《清明上河图》][qingming]）**严格仅限非商用**。
