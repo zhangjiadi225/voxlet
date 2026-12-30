@@ -72,7 +72,7 @@ For web generation alone, use `@voxlet/compiler`. For React Native, pass a local
 
 ## Compatibility
 
-[Voxlet 1.2.0](https://github.com/zhangjiadi225/voxlet/releases/tag/v1.2.0) is the published compatibility baseline. The quick start works with that release. This branch is preparing [1.3.0](CHANGELOG.md), including wgpu 31, `voxlet --version`, `schema entity-source` and per-actor particle motions. These additions are unavailable in the 1.2.0 packages.
+[Voxlet 1.3.0](CHANGELOG.md) adds [native particle effects](docs/EFFECTS.md), performance replay, wgpu 31, `voxlet --version` and `schema entity-source`. The quick start also works with [1.2.0](https://github.com/zhangjiadi225/voxlet/releases/tag/v1.2.0), the compatibility baseline.
 
 Use matching CLI, player and SDK releases. Within the same major release, newer tools must open existing sources and Studio projects, compilers must read existing packs and players must load existing scenes. A scene using new capabilities may require a newer player. Breaking changes require a new major release and a [migration path](docs/ARCHITECTURE.md#兼容性约定).
 

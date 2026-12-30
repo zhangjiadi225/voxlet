@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.3.0 (unreleased)
+## 1.3.0
+
+- Keep actor samples on the GPU and reuse geometry as the effect clock advances. Grow emitter buffers on demand and share a device across web canvases.
+- Compose particle motion, surface transfers, weather, lighting and grading with [native effect tracks](docs/EFFECTS.md). Use `voxlet effects` to combine tracks and `voxlet render-video --performance` to replay an exported show.
+- Edit and pick individual cells in layered artwork. Store sparse grids in pages and share geometry and motion across scenes.
+- Explore five interactive works and the Qingming scroll in the [Playground](https://zhangjiadi225.github.io/voxlet/playground/). Live website and Studio scenes require WebGPU.
 
 - Add eight particle motions per actor, layered motion, part picking and session replay. Support scoped drawing and material edits and saved contact checks.
 - Studio shows sampled render-loop rates and distinguishes pre-rendered video from live playback. Replacing a video clears the example’s recorded measurements.

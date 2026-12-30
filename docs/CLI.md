@@ -2,7 +2,7 @@
 
 Use `npx voxlet` after installing `@voxlet/cli` in the project, or use a local binary such as `target/debug/voxlet`. Only [launcher management](#npm-launcher-management) requires the npm launcher. Check `voxlet <command> --help` for flags and examples from the [command registry](../crates/voxlet-cli/src/commands/mod.rs).
 
-With the [1.3.0 development build](../CHANGELOG.md), `voxlet --version` prints the workspace version. On 1.2.0, use `npm ls @voxlet/cli` to check a local installation and `voxlet schema entity-v5 --example` wherever this guide uses `schema entity-source --example`.
+With [Voxlet 1.3.0](../CHANGELOG.md), `voxlet --version` prints the workspace version. On 1.2.0, use `npm ls @voxlet/cli` to check a local installation and `voxlet schema entity-v5 --example` wherever this guide uses `schema entity-source --example`.
 
 ## 0. `voxlet schema`
 Use `--list` for available schemas, `--example` for a starter input and `--schema` for its structure.
