@@ -536,6 +536,14 @@ fn headless_gpu_effects_respect_depth_layer_order_observation_and_reload() {
         0.0,
         std::f32::consts::TAU,
     ];
+    let mut masked_light = tint;
+    masked_light[12] = ((6 << 17) | (9 << 11) | (10 << 5) | 16 | 8) as f32;
+    gpu.set_view_effects(&masked_light).unwrap();
+    assert!(gpu
+        .set_view_effects(&[tint, masked_light].concat())
+        .is_err());
+    masked_light[12] = ((51 << 5) | 16) as f32;
+    assert!(gpu.set_view_effects(&masked_light).is_err());
     gpu.set_view_effects(&tint).unwrap();
     assert!(gpu.set_view_effects(&[0.0; 15]).is_err());
     assert!(gpu.set_view_effects(&[f32::NAN; 16]).is_err());
@@ -631,4 +639,191 @@ fn headless_gpu_effects_respect_depth_layer_order_observation_and_reload() {
     assert!(!gpu.has_effects());
     assert_eq!(read_live(&mut gpu), plain);
     assert_eq!(render(&mut gpu), plain);
+}
+
+#[test]
+fn fields_follow_scene_time_without_history_and_reject_invalid_replacements() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut sim = VoxletSimulation::new(make_card_test_bundle());
+    sim.transparent_bg = true;
+    gpu.try_upload_bundle(&sim.bundle).unwrap();
+    let mut frame = sim.evaluate_snapshot();
+    frame.camera.target = Vec3::ZERO;
+    frame.camera.ortho_height_voxels = 64.;
+    let mut sample = |gpu: &mut VoxletGpuRenderer, ms| {
+        frame.time_ms = ms;
+        gpu.prepare_effects(&sim.bundle, &frame, &[], [64, 64]);
+        gpu.render_rgba8_frame(&sim.bundle, &frame, 64, 64)
+            .unwrap()
+            .0
+    };
+    let plain = sample(&mut gpu, 0);
+    let track = json!({"at":{"world":[-10,0,3]},"color":0xfab034,"durationMs":2000,"depth":0,
+        "effect":{"kind":"field","source":{"kind":"plane","u":[5,0,0],"v":[0,1,5]},"count":80,
+        "to":{"world":[15,1,4]},"size":4,"cycles":2,"glow":0.7,"endColor":0xa8f1ff,"turbulence":2,
+        "vortex":std::f32::consts::PI,"stagger":0.2,"release":0.1,"curve":[0,0,8],"material":"mist"}});
+    gpu.apply_effect_command(&sim.bundle, play("light", json!([track])))
+        .unwrap();
+    let mid = sample(&mut gpu, 650);
+    assert_ne!(plain, mid);
+    assert_ne!(mid, sample(&mut gpu, 120));
+    assert_eq!(mid, sample(&mut gpu, 1650));
+    for (key, value) in [
+        ("cycles", json!(0)),
+        ("release", json!(0.9)),
+        ("count", json!(65537)),
+        ("targetModel", json!("missing")),
+    ] {
+        let mut invalid = track.clone();
+        invalid["effect"][key] = value;
+        assert!(gpu
+            .apply_effect_command(&sim.bundle, play("light", json!([invalid])))
+            .is_err());
+    }
+    assert_eq!(mid, sample(&mut gpu, 650));
+    assert_eq!(plain, sample(&mut gpu, 2000));
+}
+
+#[test]
+fn preset_tracks_use_current_pose_reverse_ease_and_resume_host_control() {
+    let mut sim = VoxletSimulation::new(make_card_test_bundle());
+    let id = sim.bundle.actors[0].id.clone();
+    let sample = sim.step_observed(0.);
+    let mut timeline = EffectTimeline::default();
+    let track = json!({
+        "at":{"actor":id}, "durationMs":1000,"delayMs":30,"color":0xffb530,
+        "effect":{"kind":"preset","motion":"wind","from":1.0,"to":0.0,"cycles":2,"ease":"smooth","glow":8}
+    });
+    timeline
+        .apply(&sim.bundle, play("wind", json!([track])), 4)
+        .unwrap();
+    let view = camera(96., 96.);
+    for ms in [155, 655, 405, 155] {
+        timeline.sample(ms, &sample.actors, &view);
+        assert_eq!(timeline.presets.len(), 1);
+        let cue = &timeline.presets[0];
+        assert_eq!(cue.cards, sample.actors[0].cards);
+        assert_eq!(cue.progress, if ms == 405 { 0.15625 } else { 0.84375 });
+    }
+    timeline.sample(1030, &sample.actors, &view);
+    assert!(timeline.presets.is_empty());
+    let bad = play(
+        "bad",
+        json!([at_world(json!({"kind":"preset","motion":"sand"}))]),
+    );
+    assert!(bad.check_bindings(&sim.bundle).is_err());
+}
+
+#[test]
+fn live_presets_rebind_to_the_observed_view_and_never_follow_a_reused_slot() {
+    use voxlet_format::ParticleMotion;
+    use voxlet_sim::{packet::HostPacket, ViewSpec};
+
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut sim = VoxletSimulation::new(make_card_test_bundle());
+    sim.transparent_bg = true;
+    sim.camera = (&sim.bundle.camera_presets[0]).into();
+    let spawn = |id: &str| HostPacket::SpawnActor {
+        actor_id: id.into(),
+        template_id: "pet_0".into(),
+        position: [20., 0., 0.],
+        yaw: 0.,
+    };
+    sim.try_apply_packet(spawn("copy")).unwrap();
+    sim.try_apply_packet(HostPacket::SetActorParticles {
+        actor_id: "copy".into(),
+        motion: ParticleMotion::Transit,
+        progress: 0.2,
+    })
+    .unwrap();
+    gpu.try_upload_bundle(&sim.bundle).unwrap();
+    let track = play(
+        "wind",
+        json!([{
+            "at":{"actor":"copy"}, "durationMs":1000, "color":0xffffff,
+            "effect":{"kind":"preset","motion":"wind","from":0.45,"to":0.45}
+        }]),
+    );
+    gpu.apply_effect_command(&sim.bundle, track).unwrap();
+    let size = [192, 96];
+    let mut base = sim.evaluate_rendered();
+    gpu.prepare_effects(&sim.bundle, &base.frame, &base.actors, size);
+    let main = gpu
+        .render_rgba8_frame(&sim.bundle, &base.frame, 192, 96)
+        .unwrap()
+        .0;
+    let read = |gpu: &mut VoxletGpuRenderer, frame, live| {
+        gpu.render_observation(&sim.bundle, frame, size, 1, live)
+            .unwrap()
+            .0
+    };
+    assert!(read(&mut gpu, &base.frame, true) == main);
+    assert!(read(&mut gpu, &base.frame, false) != main);
+
+    // Resolve a new camera with the first actor hidden. The second card
+    // moves from slot 1 to slot 0, as does the host's held motion.
+    base.actors[0].cards = 0..0;
+    let mut camera = base.frame.camera;
+    camera.target.x += 5.;
+    let view = ViewSpec {
+        view_id: "side".into(),
+        camera,
+        camera_version: 1,
+        parallax_strength: base.frame.parallax_strength,
+        lod_bias: base.frame.surfel_lod_bias,
+    };
+    let side = sim.evaluate_view(&base, &view);
+    assert_eq!(side.frame.actor_particles[0].cards, 0..1);
+    let held = read(&mut gpu, &side.frame, false);
+    assert!(read(&mut gpu, &side.frame, true) == held);
+    let mut compact = side.frame.clone();
+    compact.camera = base.frame.camera;
+    assert!(read(&mut gpu, &compact, true) == read(&mut gpu, &compact, false));
+    let mut expected = side.frame.clone();
+    expected.actor_particles[0].motion = ParticleMotion::Wind;
+    expected.actor_particles[0].progress = 0.45;
+    let wind = read(&mut gpu, &expected, false);
+    assert!(wind != held);
+    let observed = gpu
+        .render_view_observation(&sim.bundle, &side, size, 1, true)
+        .unwrap()
+        .0;
+    assert!(observed == wind);
+    assert!(read(&mut gpu, &base.frame, true) == main);
+
+    // A replacement has the same index, draw counts, camera and frame ID.
+    // Only the roster revision distinguishes this slot from the original.
+    sim.try_apply_packet(HostPacket::DespawnActor {
+        actor_id: "copy".into(),
+    })
+    .unwrap();
+    sim.try_apply_packet(spawn("replacement")).unwrap();
+    let replacement = sim.evaluate_view(
+        &sim.peek_world(),
+        &ViewSpec {
+            camera: base.frame.camera,
+            ..view
+        },
+    );
+    assert_eq!(replacement.frame.frame_id, base.frame.frame_id);
+    assert_ne!(
+        replacement.frame.roster_revision,
+        base.frame.roster_revision
+    );
+    let inspect = |gpu: &mut VoxletGpuRenderer, live| {
+        gpu.render_view_observation(&sim.bundle, &replacement, size, 1, live)
+            .unwrap()
+            .0
+    };
+    assert!(inspect(&mut gpu, true) == inspect(&mut gpu, false));
+    let raw = |gpu: &mut VoxletGpuRenderer, live| {
+        gpu.render_observation(&sim.bundle, &replacement.frame, size, 1, live)
+            .unwrap()
+            .0
+    };
+    assert!(raw(&mut gpu, true) == raw(&mut gpu, false));
 }

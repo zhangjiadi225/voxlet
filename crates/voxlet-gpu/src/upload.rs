@@ -1,5 +1,6 @@
 //! Validate storage limits and stage the whole bundle before replacing live GPU bindings.
 
+pub(crate) mod grid;
 use crate::surfel_rt::SurfaceUpload;
 use bytemuck::Zeroable;
 use std::collections::HashMap;
@@ -71,7 +72,17 @@ impl VoxletGpuRenderer {
                 check_size(bytes)?;
             }
         }
+        let mut grids = Vec::with_capacity(bundle.cards.len());
         for card in &bundle.cards {
+            let aligned = bytes.next_multiple_of(4);
+            let grid = grid::SparseGrid::plan(card, aligned, limit);
+            let sparse = grid.as_ref().map(grid::SparseGrid::bytes);
+            grids.push(grid);
+            if let Some(size) = sparse {
+                bytes = aligned + size;
+                check_size(bytes)?;
+                continue;
+            }
             let mut stride = u64::from(card.width) * u64::from(card.height);
             if card.is_true_color() {
                 bytes = bytes.next_multiple_of(4);
@@ -160,7 +171,7 @@ impl VoxletGpuRenderer {
         }
 
         let mut card_frame_offsets = Vec::with_capacity(bundle.cards.len());
-        for card in &bundle.cards {
+        for (card, grid) in bundle.cards.iter().zip(grids) {
             let mut accessor = None;
             let mut pages = None;
             let facing_base = match card.facing {
@@ -168,7 +179,15 @@ impl VoxletGpuRenderer {
                 CardFacing::FixedPlane => 1u32,
                 CardFacing::HangingBanner => 2u32,
             };
-            let (facing_code, palette_word_offset, offsets) = if card.is_indexed_palette() {
+            let (facing_code, palette_word_offset, offsets) = if let Some(grid) = grid {
+                align_pool_u32(&mut pool_bytes);
+                let encoding = if card.is_true_color() { 128 } else { 0 };
+                (
+                    facing_base | encoding,
+                    grid::SPARSE,
+                    grid.append(card, &mut pool_bytes),
+                )
+            } else if card.is_indexed_palette() {
                 let palette_word_off = align_pool_u32(&mut pool_bytes);
                 for i in 0..256usize {
                     let rgba = card.card_palette.get(i).copied().unwrap_or([0, 0, 0, 0]);
@@ -313,8 +332,13 @@ impl VoxletGpuRenderer {
         self.submitted_layers = None;
         self.view_effects = None;
         self.timeline = effects::EffectTimeline::default();
+        self.post = None;
+        self.submitted_post = effects::post::PostState::default();
         self.morph_cache.clear();
         self.shatter_cache.clear();
+        if let Some(renderer) = &mut self.actor_particles {
+            renderer.clear_sources();
+        }
         let mut gpu_pal = vec![GpuMaterialSlot::zeroed(); 256];
         for (i, slot) in bundle.palette.slots.iter().take(256).enumerate() {
             gpu_pal[i] = GpuMaterialSlot {

@@ -15,8 +15,9 @@ struct ParticleDrawArgs {
     first_vertex: u32,
     first_instance: u32,
     survivors: u32,
-    offsets: array<u32, 128>, // survivor count before each 128-slot block
-    masks: array<u32, 512>,   // one bit per input slot
+    // [0..block_cap): survivor count before each 128-slot block.
+    // [block_cap..block_cap * 5): one survivor bit per input slot.
+    index_data: array<u32>,
 };
 
 struct ParticleStep {
@@ -24,6 +25,10 @@ struct ParticleStep {
     spawn_count: u32,
     batch_count: u32,
     seed: u32,
+    capacity: u32,
+    max_live: u32,
+    pad0: u32,
+    pad1: u32,
 };
 
 struct SpawnBatch {
@@ -79,48 +84,62 @@ var<workgroup> live_counts: array<u32, 128>;
 // reads it after the storage barrier, without a count readback or a CPU clock.
 @compute @workgroup_size(128)
 fn cs_particle_index(@builtin(local_invocation_index) lane: u32) {
-    let live = min(draw_in.y, 16384u);
-    let first = lane * 128u;
-    var count = 0u;
-    for (var start = first; start < min(first + 128u, live); start += 32u) {
-        var mask = 0u;
-        for (var i = start; i < min(start + 32u, live); i++) {
-            if (state_in[i].pos_age.w + params.dt < state_in[i].vel_life.w) {
-                mask |= 1u << (i - start);
+    let block_cap = min(params.capacity / 128u, 128u);
+    let max_live = min(params.max_live, block_cap * 128u);
+    let live = min(draw_in.y, max_live);
+    if (lane < block_cap) {
+        let first = lane * 128u;
+        var count = 0u;
+        for (var sub = 0u; sub < 4u; sub++) {
+            let start = first + sub * 32u;
+            var mask = 0u;
+            if (start < live) {
+                let end = min(start + 32u, live);
+                for (var i = start; i < end; i++) {
+                    if (state_in[i].pos_age.w + params.dt < state_in[i].vel_life.w) {
+                        mask |= 1u << (i - start);
+                    }
+                }
             }
+            draw_out.index_data[block_cap + lane * 4u + sub] = mask;
+            count += countOneBits(mask);
         }
-        draw_out.masks[start / 32u] = mask;
-        count += countOneBits(mask);
+        live_counts[lane] = count;
     }
-    live_counts[lane] = count;
     workgroupBarrier();
     if (lane == 0u) {
         var total = 0u;
-        for (var block = 0u; block * 128u < live; block++) {
-            draw_out.offsets[block] = total;
+        for (var block = 0u; block < block_cap; block++) {
+            draw_out.index_data[block] = total;
             total += live_counts[block];
         }
+        draw_out.vertex_count = 4u;
+        draw_out.instance_count = min(max_live, total + params.spawn_count);
+        draw_out.first_vertex = 0u;
+        draw_out.first_instance = 0u;
         draw_out.survivors = total;
-        draw_out.instance_count = min(16384u, total + params.spawn_count);
     }
 }
 
 @compute @workgroup_size(128)
 fn cs_particle_step_emit(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x;
+    let block_cap = min(params.capacity / 128u, 128u);
+    let max_live = min(params.max_live, block_cap * 128u);
     let new_slot = draw_out.survivors + i;
-    if (new_slot < draw_out.instance_count) {
+    if (i < params.spawn_count && new_slot < draw_out.instance_count && new_slot < max_live) {
         state_out[new_slot] = spawn_particle(i);
     }
-    if (i >= draw_in.y) { return; }
+    let live = min(draw_in.y, max_live);
+    if (i >= live) { return; }
     let word = i / 32u;
     let bit = 1u << (i % 32u);
-    let mask = draw_out.masks[word];
+    let mask = draw_out.index_data[block_cap + word];
     if ((mask & bit) == 0u) { return; }
     let block = i / 128u;
-    var dst = draw_out.offsets[block] + countOneBits(mask & (bit - 1u));
+    var dst = draw_out.index_data[block] + countOneBits(mask & (bit - 1u));
     for (var w = block * 4u; w < word; w++) {
-        dst += countOneBits(draw_out.masks[w]);
+        dst += countOneBits(draw_out.index_data[block_cap + w]);
     }
 
     var p = state_in[i];

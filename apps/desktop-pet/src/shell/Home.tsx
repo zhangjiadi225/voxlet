@@ -146,6 +146,7 @@ export function Home({ desktop, state }: { desktop: Desktop; state: Snapshot }) 
   useEffect(() => () => window.clearTimeout(hideDock.current), []);
   const [focus, setFocus] = useState(false);
   const [happy, smile] = useState(false);
+  const [artReady, setArtReady] = useState(false);
   const root = useRef<HTMLElement>(null);
   const gaze = useRef<{ x: number; y: number; clientX: number } | null>(null);
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
@@ -166,6 +167,7 @@ export function Home({ desktop, state }: { desktop: Desktop; state: Snapshot }) 
   const preview = !!draft && !busy;
   const compact = !showPlace && !(draft?.command.op === 'compose' && visible.creation);
   const roaming = compact && hasCourier(visible);
+  const canTouch = (visible.creation && !roaming) || artReady;
   const paused = !!panel || !!draft || busy || size.dragging;
   const { scene, pose, away, onPresented } = useResident(
     life,
@@ -294,9 +296,10 @@ export function Home({ desktop, state }: { desktop: Desktop; state: Snapshot }) 
               onPresented={state.motion?.presented ?? onPresented}
             />
           ) : visible.resident ? (
-            <Scene {...sceneProps} onDoor={() => setPanel('trip')} />
+            <Scene {...sceneProps} onReady={setArtReady} onDoor={() => setPanel('trip')} />
           ) : (
             <Visitor
+              onReady={setArtReady}
               desktop={desktop}
               look={visible.creation?.resident.look}
               gaze={gaze}
@@ -316,7 +319,8 @@ export function Home({ desktop, state }: { desktop: Desktop; state: Snapshot }) 
           {!showPlace && !draft && !busy && (
             <button
               className="touch"
-              data-hit={!roaming ? '' : undefined}
+              disabled={!canTouch}
+              data-hit={canTouch && !roaming ? '' : undefined}
               aria-label={title + '，轻点互动，拖动移位，右键打开菜单'}
               onPointerCancel={() => {
                 // Pointer capture may end outside the transparent webview.
@@ -351,10 +355,10 @@ export function Home({ desktop, state }: { desktop: Desktop; state: Snapshot }) 
             >
               {roaming && (
                 <>
-                  <span data-hit="" className="horns" />
-                  <span data-hit="" className="arms" />
-                  <span data-hit="" className="lamp" />
-                  <span data-hit="" className="feet" />
+                  <span data-hit={canTouch ? '' : undefined} className="horns" />
+                  <span data-hit={canTouch ? '' : undefined} className="arms" />
+                  <span data-hit={canTouch ? '' : undefined} className="lamp" />
+                  <span data-hit={canTouch ? '' : undefined} className="feet" />
                 </>
               )}
             </button>

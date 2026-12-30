@@ -189,3 +189,152 @@ fn picking_rejects_mismatched_viewports_frames_and_reloaded_bundles() {
     gpu.try_upload_bundle(&bundle).unwrap();
     assert!(pick(&gpu, frame.frame_id, [32; 2]).is_err());
 }
+
+#[test]
+fn visible_particle_roundtrips_a_cropped_shared_drawing_without_changing_its_peers() {
+    use voxlet_format::grid::{GridColor, GridEdit};
+    use voxlet_format::VoxletLimits;
+
+    let (mut bundle, mut frame) = scene();
+    let layers = &mut bundle.rigs[0]
+        .extensions
+        .as_mut()
+        .unwrap()
+        .live_layers
+        .as_mut()
+        .unwrap()
+        .layers;
+    let shared = layers[0].frames[1].clone();
+    layers[0].frames.push(shared);
+    frame.layer_instances[1].bend = Some([1.25, -2.]);
+    frame.layer_instances[1].sampling = LayerSampling::Linear;
+    let Some(mut gpu) = crate::tests::new_headless_or_skip(1) else {
+        return;
+    };
+    gpu.try_upload_bundle(&bundle).unwrap();
+    gpu.read_frame(&bundle, &frame, 8, 8, DrawPass::Playback)
+        .unwrap();
+    let hit = gpu
+        .pick_live_particle_at(&bundle, frame.frame_id, [8, 8], [0.125, -0.125])
+        .unwrap()
+        .unwrap();
+    assert_eq!(hit.layer.actor_id, "top");
+    let pick = serde_json::to_value(&hit).unwrap();
+    let at: GridAddress = serde_json::from_value(pick["particle"].clone()).unwrap();
+    assert_eq!(pick["particle"]["rigId"], "hero_rig");
+    assert_eq!(pick["particle"]["frame"], 1);
+    let src = at.read(&bundle).unwrap();
+    assert!(src.occupied());
+    let replacement = GridColor::Rgba([241, 129, 31, 27]);
+    let mut edit = GridEdit {
+        at,
+        color: replacement,
+        expected: Some(replacement),
+    };
+    let limits = VoxletLimits::default();
+    assert!(edit.apply(&mut bundle, &limits).is_err());
+    assert_eq!(bundle.cards.len(), 2);
+    edit.expected = Some(src);
+    assert_eq!(edit.apply(&mut bundle, &limits).unwrap(), src);
+    let reopened = VoxletWorldBundle::decode_vxc(&bundle.encode_vxc().unwrap(), &limits).unwrap();
+    assert_eq!(reopened.cards.len(), 3);
+    assert_eq!(edit.at.read(&reopened).unwrap(), replacement);
+    let GridAddress::Part { frame, .. } = &mut edit.at else {
+        panic!()
+    };
+    *frame = 2;
+    assert_eq!(edit.at.read(&reopened).unwrap(), src);
+}
+
+#[test]
+fn grid_flight_roundtrips_cropped_layers_and_indexed_drawings_on_the_actor_clock() {
+    use voxlet_format::{
+        grid::{GridColor, GridFlight},
+        VoxletLimits,
+    };
+    let Some(mut gpu) = crate::tests::new_headless_or_skip(1) else {
+        return;
+    };
+    let limits = VoxletLimits::default();
+    for layered in [false, true] {
+        let mut bundle = if layered {
+            scene().0
+        } else {
+            make_card_test_bundle()
+        };
+        let (id, drawing) = if layered {
+            // The (2, 3) crop puts local cell (3, 7) at (5, 10).
+            bundle.actors.truncate(1);
+            (5 + 20 * 10, 1)
+        } else {
+            let card = &mut bundle.cards[0];
+            let mut other = card.rgba_frames[0].clone();
+            other[(7 * 16 + 3) * 4] = 9;
+            card.rgba_frames.push(other);
+            assert!(card.try_encode_grid_palette());
+            (3 + 16 * 7, 0)
+        };
+        let at = GridAddress::Part {
+            rig_id: "hero_rig".into(),
+            part: "root".into(),
+            frame: drawing,
+            id,
+        };
+        let flight = GridFlight {
+            clip: "float".into(),
+            duration_ms: 600,
+            offset: [-2., 0.],
+        };
+        let color = at.read(&bundle).unwrap();
+        assert!(color.occupied());
+        assert!(flight
+            .apply(&mut bundle, &at, Some(GridColor::Rgba([0; 4])), &limits)
+            .is_err());
+        let name = flight
+            .apply(&mut bundle, &at, Some(color), &limits)
+            .unwrap();
+        assert!(flight.apply(&mut bundle, &at, None, &limits).is_err());
+        let reopened =
+            VoxletWorldBundle::decode_vxc(&bundle.encode_vxc().unwrap(), &limits).unwrap();
+        assert_eq!(at.read(&reopened).unwrap(), color);
+        let free = GridAddress::Part {
+            rig_id: "hero_rig".into(),
+            part: name,
+            frame: 1,
+            id: if layered { id } else { 0 },
+        };
+        assert_eq!(free.read(&reopened).unwrap(), color);
+        if !layered {
+            assert_eq!(
+                reopened.cards[0].grid_color(2, id),
+                Some(GridColor::Rgba([0; 4]))
+            );
+            assert_ne!(reopened.cards[0].grid_color(1, id), Some(color));
+        }
+        gpu.try_upload_bundle(&reopened).unwrap();
+        let mut sim = VoxletSimulation::new(reopened);
+        let mut sample = |clock| {
+            sim.seek_actor_time_ms("pet_0", "float", clock).unwrap();
+            let mut frame = sim.step(0.);
+            frame.camera.pitch_rad = 0.;
+            frame.camera.yaw_rad = 0.;
+            frame.camera.ortho_height_voxels = 24.;
+            if layered {
+                assert_eq!(frame.layer_instances.len(), 2);
+                assert_eq!(
+                    frame.layer_instances[0].frame,
+                    if clock > 0 && clock < 600 { 2 } else { 1 }
+                );
+            }
+            gpu.render_rgba8_frame(&sim.bundle, &frame, 192, 192)
+                .unwrap()
+                .0
+        };
+        let original = sample(0);
+        let moved = sample(300);
+        assert!(original != moved);
+        assert!(original == sample(600));
+        assert!(moved == sample(300));
+        assert!(original == sample(0));
+    }
+}

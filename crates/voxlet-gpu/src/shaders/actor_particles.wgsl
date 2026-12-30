@@ -1,5 +1,13 @@
 // Particle coordinates are measured in projected actor radii. The original Z
 // stays in camera space so the same choreography works on cards and shells.
+@group(1) @binding(0) var<storage, read> clocks: array<vec2f>;
+struct ActorSample {
+    pos_size: vec4f,
+    packed: vec4u,
+}
+@group(1) @binding(1) var<storage, read> actor_points: array<ActorSample>;
+@group(1) @binding(2) var<storage, read> actor_bounds: array<vec4f>;
+
 const TAU = 6.283185307;
 const GOLD = vec3f(1., .68, .26);
 const ICE = vec3f(.18, .83, 1.);
@@ -150,11 +158,9 @@ fn project(world: vec3f, delta: vec2f) -> vec4f {
 }
 
 @vertex
-fn vertex(@builtin(vertex_index) i: u32,
-          @location(0) src: vec4f,
-          @location(1) color: vec4f,
-          @location(2) bounds: vec4f,
-          @location(3) cue: vec4f) -> ParticleVertex {
+fn vertex(@builtin(vertex_index) i: u32, @location(0) record: vec4u) -> ParticleVertex {
+    let cue = clocks[record.y];
+    let bounds = actor_bounds[record.y];
     var corners = array<vec2f,6>(vec2f(-1.,-1.),vec2f(1.,-1.),vec2f(-1.,1.),
                                   vec2f(-1.,1.),vec2f(1.,-1.),vec2f(1.,1.));
     let q = corners[i];
@@ -165,14 +171,19 @@ fn vertex(@builtin(vertex_index) i: u32,
     let forward = u_cam.cam_forward.xyz;
     let px = r/max(.00001,u_cam.cam_forward.w);
     let room = max(0.,u_cam.cam_right.w - abs(dot(bounds.xyz-u_cam.cam_origin.xyz,right))) / r;
-    if cue.w > .5 {
+    if record.x == 0xffffffffu {
         var uv = q * vec2f(1.8,1.75);
         if cue.x == 1. { uv = q * vec2f(clamp(room*.57,.25,1.52),.77); }
         if cue.x == 6. { uv = q * vec2f(1.18,.19) + vec2f(0.,(1.-abs(2.*t-1.))*2.8-1.4); }
         let world = bounds.xyz + (right*uv.x + up*uv.y) * r;
-        return ParticleVertex(project(world, vec2f(0.)), uv, color, vec4f(t,cue.x,room,1.));
+        return ParticleVertex(project(world, vec2f(0.)), uv, vec4f(0.), vec4f(t,cue.x,room,1.));
     }
-    let id = u32(cue.z)*3u;
+    let point = actor_points[record.x];
+    let color = unpack4x8unorm(point.packed.x);
+    let tile = vec2f(f32(record.z % 4u), f32(record.z / 4u));
+    let offset = (tile + .5 - .5 * f32(record.w)) * point.pos_size.w;
+    let src = vec4f(point.pos_size.xy + offset, point.pos_size.zw);
+    let id = (point.packed.y * 16u + record.z) * 3u;
     let g = vec3f(grain(id),grain(id+1u),grain(id+2u));
     let now = pose(src.xyz,cue.x,t,g,room);
     let world = bounds.xyz + (right*now.pos.x + up*now.pos.y + forward*now.pos.z)*r;

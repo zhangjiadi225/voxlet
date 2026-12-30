@@ -1,6 +1,6 @@
 # 星桥信使 · 桌面访客与动作预览
 
-桌面应用和八幕预览共用原画、三维网格、骨架和动作解算。桌面加载编译好的 `src/art/visitor/starbridge.vxc`，角色移动由本机工作区和日常系统决定。[双姿态像素稿](../../src/art/visitor/poses.pixel.json)提供启动时的待机首帧和播放失败时的互动坐姿。已经保存的自定义居民沿用原来的显示逻辑。
+桌面应用和八幕预览共用原画、三维网格、骨架和动作解算。桌面加载编译好的 `src/art/visitor/starbridge.vxc`，角色移动由本机工作区和日常系统决定。桌宠等待模型首帧就绪后显示。加载或绘制失败时会报告原因。已经保存的自定义居民沿用原来的显示逻辑。
 
 运行桌面应用无需原画。仅重新制作素材时，才需将 `VOXLET_ARTWORK_DIR` 指向包含 `apps/desktop-pet/` 的本地原画备份根目录。下文的 `art/` 对应备份中的 `apps/desktop-pet/artwork/star-courier/art/`。
 
@@ -43,20 +43,6 @@ voxlet render-qa "$out/starbridge.vxc" --out "$out/qa" --clip idle --transparent
 ```
 
 逐段检查采样报告、日景、夜景和四格输出后再替换桌面资源。Mac 上还要在隔离的原生窗口检查待机和飞行时的遮挡。部分系统的内嵌浏览器在只读深度附件上会把后脑和尾巴混到正面。`webkit.ts` 只在桌面访客同步绘制时显式加载并保留上一轮的深度，绘制管线仍然禁止深度写入。原生默认路径验证恢复后可以移除此兼容处理。
-
-## 更新启动与离线姿态
-
-更新正式模型后，在本目录用 Node 24、FFmpeg（图像采样工具）和 Voxlet 命令行重建。脚本用桌面同款镜头渲染待机第零毫秒，再将这一帧和备份中的 `apps/desktop-pet/src/art/visitor/lamplighter.png` 坐姿制作成两帧 256 × 256 的可编辑像素稿。坐姿保留分层轮廓，以支持眨眼、视线和点灯回应。
-
-```sh
-out=$(mktemp -d)
-node --experimental-strip-types ../visitor.mjs "$out/render"
-voxlet craft-pixel ../../src/art/visitor/poses.pixel.json --out-vxc "$out/poses.vxc"
-voxlet check "$out/poses.vxc"
-for clip in arrival seated; do
-  voxlet render-qa "$out/poses.vxc" --out "$out/$clip" --clip "$clip" --transparent --width 360 --height 360 --upscale 1 --gif-frames 0
-done
-```
 
 ## 导出审阅稿
 

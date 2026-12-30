@@ -11,6 +11,7 @@ pub mod card_codec;
 pub mod chunks;
 pub mod drivers;
 mod environment;
+pub mod grid;
 pub mod interactions;
 pub mod inventory;
 mod live_layers;
@@ -454,7 +455,8 @@ pub struct PixelCardAsset {
     pub id: String,
     pub width: u16,
     pub height: u16,
-    /// Normalized anchor `[0..1]^2` (`[0.5, 1.0]` for top-hung banner, `[0.5, 0.0]` for ground sprite).
+    /// Normalized anchor (`[0.5, 1.0]` for top-hung banner, `[0.5, 0.0]` for ground sprite).
+    /// A cropped particle can retain a parent pivot outside the visible cell.
     pub pivot_uv: [f32; 2],
     pub facing: CardFacing,
     /// Global material-palette indexed frames (`width * height` bytes per frame, row 0 = top).

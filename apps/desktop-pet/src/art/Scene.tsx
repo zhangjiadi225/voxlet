@@ -1,74 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { loadBundledVoxletWasm, VoxletStage, type VoxletPixelGridRecipe } from '@voxlet/web';
-import type { Mood, World } from '../world/schema.ts';
+import {
+  createVoxletLayer,
+  loadBundledVoxletWasm,
+  VoxletEffects,
+  VoxletStage,
+  type VoxletPixelGridRecipe,
+} from '@voxlet/web';
+import type { Mood } from '../world/schema.ts';
 import type { Snapshot } from '../world/runtime.ts';
-import { contact, contents, height, here, occupant, sites, stride, width } from '../world/space.ts';
-import { drawResident, residentRecipe, type Pose } from './resident.ts';
-import { gate, precipitation, view } from './landscape.ts';
-import { furniture, interior } from './interior.ts';
-import { glow, oval, rect, type Brush } from './pixels.ts';
-
-function portrait(c: Brush, ms: number, known: boolean) {
-  for (let j = 0; j < 160; j++) {
-    const f = j / 160;
-    rect(
-      c,
-      0,
-      j,
-      256,
-      1,
-      'rgb(' + Math.floor(42 + 168 * f) + ',' + Math.floor(55 + 85 * f) + ',' + Math.floor(89 + 33 * f) + ')'
-    );
-  }
-  glow(c, 128, 85, 105, '#ffdf9580');
-  for (let i = 0; i < 42; i++) {
-    const x = (i * 137) % 254,
-      y = ((i * 47) % 116) + Math.sin(ms * 0.001 + i) * 2;
-    rect(c, x, y, 1, 1, '#fff2c6');
-    if (i % 5 === 0) {
-      rect(c, x - 1, y, 3, 1, '#f7bc8788');
-      rect(c, x, y - 1, 1, 3, '#f7bc8788');
-    }
-  }
-  // Floating sod, layers of earth and tufts of grass.
-  for (let y = 0; y < 22; y++) oval(c, 128, 140 - y, 40 + y, 8, y % 5 === 1 ? '#54394a' : '#704451');
-  oval(c, 128, 119, 62, 15, '#6c7949');
-  oval(c, 128, 116, 62, 15, '#adb861');
-  for (let j = 0; j < 60; j++) {
-    const x = 72 + ((j * 17) % 112),
-      y = 115 + ((j * 13) % 8);
-    rect(c, x, y - 1, 2, 2, '#87954e');
-    if (j % 3 === 0) rect(c, x, y - 3, 1, 2, '#fff2aa');
-  }
-  if (!known) {
-    const y = 73 + Math.sin(ms / 600) * 4;
-    glow(c, 128, y, 49, '#ffbe4ce0');
-    glow(c, 128, y, 28, '#fff4a1');
-    for (let k = -16; k <= 16; k++) {
-      const r = Math.round(14 * (1 - Math.pow(Math.abs(k) / 16, 0.44)));
-      rect(c, 128 - r, y + k, r * 2 + 1, 1, '#fffbea');
-    }
-  }
-}
-const styles: Record<Mood, Pose> = {
-  idle: 'idle',
-  happy: 'happy',
-  sleep: 'sleep',
-  quiet: 'sit',
-  think: 'think',
-  read: 'read',
-  talk: 'talk',
-};
-function activity(w: World, mood?: Mood): Pose {
-  if (mood) return styles[mood];
-  const kind = occupant(w)?.kind;
-  if (kind === 'bed') return 'sleep';
-  if (kind === 'chair' || kind === 'books') return 'read';
-  if (kind === 'plant') return 'water';
-  if (kind === 'table') return 'drink';
-  if (kind === 'bench' || kind === 'pier') return 'sit';
-  return 'idle';
-}
+import { contact, contents, height, here, occupant, sites, width } from '../world/space.ts';
+import { residentRecipe } from './resident.ts';
+import { activity, drawScene } from './drawScene.ts';
+import { mountLayer, type LayerState } from './layer.ts';
 
 function useBundle(recipe?: VoxletPixelGridRecipe) {
   const [bundle, setBundle] = useState<{ recipe: VoxletPixelGridRecipe; bytes: Uint8Array }>();
@@ -83,7 +26,7 @@ function useBundle(recipe?: VoxletPixelGridRecipe) {
         if (active) setBundle({ recipe, bytes: compiler.craftPixelToVxc(JSON.stringify(recipe)) });
       })
       .catch(() => {
-        /* The same palette and frames also play in a CPU-only webview. */
+        /* Resident still renders through the GPU particle layer when the compiler bundle is unavailable. */
       });
     return () => {
       active = false;
@@ -96,13 +39,18 @@ type Props = {
   state: Snapshot;
   compact: boolean;
   pose?: Mood;
+  onReady: (ready: boolean) => void;
   onItem: (id: string) => void;
   onDoor: () => void;
   onPet: () => void;
 };
-export function Scene({ state, compact, pose, onItem, onDoor, onPet }: Props) {
-  const canvas = useRef<HTMLCanvasElement>(null),
-    layer = useRef<HTMLDivElement>(null);
+
+export function Scene({ state, compact, pose, onReady, onItem, onDoor, onPet }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const surface = useRef<ReturnType<typeof mountLayer> | null>(null);
+  const batchRef = useRef<VoxletEffects | null>(null);
+  const [layerState, setLayerState] = useState<LayerState>({ phase: 'loading', reason: '' });
   const { book, draft, motion, atmosphere } = state;
   const world = motion?.world ?? draft?.change.next.world ?? book.world;
   const portraitOnly = !world.home || (draft?.command.op === 'resident' && !motion);
@@ -124,76 +72,68 @@ export function Scene({ state, compact, pose, onItem, onDoor, onPet }: Props) {
     () => ({ cmd: 'playActorClip' as const, actor_id: 'hero_sprite', clip_id: active }),
     [active]
   );
+
   useEffect(() => {
-    const c = canvas.current?.getContext('2d');
-    if (!c) return;
-    const place = here(world),
-      items = contents(world),
-      target = occupant(world);
-    const weather = atmosphere.weather ?? world.home?.weather ?? 'clear';
-    const scale = compact ? 3 : portraitOnly ? 3 : 1;
-    let raf = 0,
-      last = -1000;
-    function draw(c: Brush, now: number) {
-      const ms = reduce ? 0 : now;
-      const progress = motion ? stride(motion.walk, now - motion.start) : undefined;
-      const door =
-        !!motion?.walk.travel && (motion.walk.arriving ? now - motion.start < 380 : !progress?.moving);
-      c.clearRect(0, 0, width, height);
-      if (!compact) {
-        if (portraitOnly) portrait(c, ms, !!recipe);
-        else if (place) {
-          view(c, place, weather, ms);
-          gate(c, place.accent, door);
-          precipitation(c, weather, ms, place.seed);
-        } else if (world.home) interior(c, world.home, weather, ms, door);
-        if (!portraitOnly) for (const item of items) furniture(c, item);
-      }
-      const p = compact || portraitOnly ? { x: 128, y: compact ? 136 : 117 } : (progress ?? contact(target));
-      if (recipe) {
-        if (!target || progress || compact || portraitOnly)
-          oval(c, Math.round(p.x), Math.round(p.y), 11 * scale, 2 * scale, '#281e363f');
-        const x = Math.round(p.x),
-          y = Math.round(p.y);
-        if (!gpu)
-          drawResident(
-            c,
-            recipe,
-            progress && !progress.moving ? 'idle' : active,
-            ms,
-            x,
-            y,
-            progress?.left,
-            scale
-          );
-        if (layer.current) {
-          // craft-pixel frames use a 1.28 × orthographic height and the sole is row 37/40.
-          const size = 51.2 * scale;
-          Object.assign(layer.current.style, {
-            left: ((x - size / 2) / width) * 100 + '%',
-            top: ((y - 42 * scale) / height) * 100 + '%',
-            width: (size / width) * 100 + '%',
-            height: (size / height) * 100 + '%',
-            transform: progress?.left ? 'scaleX(-1)' : 'none',
-          });
-        }
-      }
+    const el = canvas.current;
+    if (!el) return;
+    onReady(false);
+    if (!('gpu' in navigator)) {
+      setLayerState({ phase: 'failed', reason: '当前窗口没有 WebGPU，无法渲染场景。' });
+      return;
     }
-    const tick = (now: number) => {
-      if (now - last >= (motion ? 16 : compact ? 100 : 66)) {
-        last = now;
-        draw(c, now);
-      }
-      if (!reduce || motion) raf = requestAnimationFrame(tick);
+    setLayerState({ phase: 'loading', reason: '' });
+    const mounted = mountLayer(el, createVoxletLayer, (state) => {
+      setLayerState(state);
+      onReady(state.phase === 'ready');
+    });
+    surface.current = mounted;
+    return () => {
+      mounted.dispose();
+      surface.current = null;
+      onReady(false);
     };
-    tick(performance.now());
-    return () => cancelAnimationFrame(raf);
-  }, [recipe, world, active, atmosphere, portraitOnly, gpu, compact, motion, reduce, bytes]);
+  }, [onReady]);
+
+  useEffect(() => {
+    const mounted = surface.current;
+    if (!mounted) return;
+    const batch = (batchRef.current ??= new VoxletEffects(width, height));
+    const weather = atmosphere.weather ?? world.home?.weather ?? 'clear';
+    return mounted.start((gpuLayer, now) => {
+      const ms = reduce ? 0 : now;
+      const actor = drawScene(batch, {
+        world,
+        recipe,
+        active,
+        weather,
+        compact,
+        portraitOnly,
+        drawActor: !gpu,
+        ms,
+        now,
+        motion,
+      });
+      if (!gpuLayer.draw(batch)) return false;
+      if (actor && layer.current) {
+        // craft-pixel frames use a 1.28 × orthographic height and the sole is row 37/40.
+        const size = 51.2 * actor.scale;
+        Object.assign(layer.current.style, {
+          left: ((actor.x - size / 2) / width) * 100 + '%',
+          top: ((actor.y - 42 * actor.scale) / height) * 100 + '%',
+          width: (size / width) * 100 + '%',
+          height: (size / height) * 100 + '%',
+          transform: actor.left ? 'scaleX(-1)' : 'none',
+        });
+      }
+      return true;
+    }, () => motion ? 16 : reduce ? null : compact ? 100 : 66);
+  }, [recipe, world, active, atmosphere, portraitOnly, gpu, compact, motion, reduce, bytes, onReady]);
+
   return (
     <div
       className="scene"
       onClick={(e) => {
-        if (state.busy || draft || compact) return;
+        if (layerState.phase !== 'ready' || state.busy || draft || compact) return;
         const bounds = e.currentTarget.getBoundingClientRect(),
           x = ((e.clientX - bounds.left) * width) / bounds.width,
           y = ((e.clientY - bounds.top) * height) / bounds.height;
@@ -212,6 +152,7 @@ export function Scene({ state, compact, pose, onItem, onDoor, onPet }: Props) {
         height={height}
         ref={canvas}
         role="img"
+        style={layerState.phase === 'failed' ? { visibility: 'hidden' } : undefined}
         aria-label={
           world.resident
             ? [
@@ -224,8 +165,12 @@ export function Scene({ state, compact, pose, onItem, onDoor, onPet }: Props) {
             : '一团等待相遇的光'
         }
       />
-      {bytes && bytes !== bad && (
-        <div ref={layer} className="actor" style={{ visibility: gpu ? 'visible' : 'hidden' }}>
+      {bytes && bytes !== bad && layerState.phase !== 'failed' && (
+        <div
+          ref={layer}
+          className="actor"
+          style={{ visibility: gpu && layerState.phase === 'ready' ? 'visible' : 'hidden' }}
+        >
           <VoxletStage
             transparent
             bundleBytes={bytes}
@@ -236,6 +181,23 @@ export function Scene({ state, compact, pose, onItem, onDoor, onPet }: Props) {
             onSourceLoaded={setLoaded}
             onError={() => setBad(bytes)}
           />
+        </div>
+      )}
+      {(layerState.phase === 'failed' || (!compact && layerState.phase === 'loading')) && (
+        <div
+          className="art-loading"
+          data-hit={compact ? '' : undefined}
+          role={layerState.phase === 'failed' ? 'alert' : 'status'}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            margin: 'auto',
+            pointerEvents: layerState.phase === 'failed' ? 'auto' : 'none',
+            ...(compact ? undefined : { width: '100%', height: '100%' }),
+          }}
+        >
+          <strong>{layerState.phase === 'failed' ? '无法启动 GPU 渲染' : '正在准备画面…'}</strong>
+          {layerState.phase === 'failed' && layerState.reason && <span>{layerState.reason}</span>}
         </div>
       )}
     </div>

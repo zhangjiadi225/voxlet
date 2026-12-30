@@ -1,36 +1,118 @@
+//! Resolve source addresses before suppressing any draws. Surface points remain
+//! in their original buffers. Cards and bricks cache a local grid / shell, never
+//! a posed snapshot. A second actor can reuse the same prototype in this draw.
 use super::Replaced;
 use crate::{
     layers::{Control, Projection},
-    morph::{self, WorldMorphPoint},
-    types::{BrickFramePoolMeta, CardPoolMeta, IDENTITY_UV},
+    morph,
+    surfel_rt::{Sampling, SurfelRendererState},
+    types::{BrickFramePoolMeta, CardPoolMeta, SurfelDrawUniformGpu, IDENTITY_UV},
+    CardBufferCache, CARD_CACHE_BYTES,
 };
-use glam::{Vec2, Vec3};
-use voxlet_format::VoxletWorldBundle;
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec2, Vec3, Vec4};
+use voxlet_format::{
+    grid::{GridColor, GridFrame},
+    VoxletWorldBundle,
+};
 use voxlet_sim::{ActorParticleFrame, SimFrameSnapshot};
 
-// Retain the source address through alpha rejection. Otherwise a blink at
-// the top of a sprite would change every subsequent particle's trajectory.
-pub(super) struct Sample {
-    pub pos: Vec3,
-    pub size: f32,
-    pub rgba: [u8; 4],
-    pub address: usize,
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum Prototype {
+    Grid {
+        card: usize,
+        frame: usize,
+        cells: [usize; 2],
+        control: Option<[u32; 16]>,
+    },
+    Shell {
+        brick: u32,
+        frame: u32,
+        dims: [u16; 3],
+        pivot: [u32; 3],
+        remap: [[u8; 4]; 2],
+        cap: usize,
+    },
 }
 
-impl Sample {
-    fn from_surface((address, point): (usize, WorldMorphPoint)) -> Self {
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct LocalSample {
+    pos: [f32; 3],
+    size: f32,
+    color: u32,
+    address: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(super) struct Placement {
+    world: [[f32; 4]; 4],
+    size_pivot: [f32; 4],
+    target_scale: [f32; 4],
+    origin_size: [f32; 4],
+    // Geometry (0 brick, 1 card, 2 layer), pool mode, frame and palette offsets.
+    pool: [u32; 4],
+    // First output lane, count, image width and height.
+    pub(super) range: [u32; 4],
+}
+
+pub(super) enum Input {
+    Surface(usize, SurfelDrawUniformGpu),
+    Rigid(wgpu::Buffer, Placement),
+}
+
+pub(super) struct Inputs {
+    cache: CardBufferCache<Prototype>,
+    pub parts: Vec<Input>,
+    pub count: usize,
+}
+
+impl Inputs {
+    pub fn new() -> Self {
         Self {
-            pos: Vec3::from_array(point.pos),
-            size: point.size,
-            rgba: point.rgba,
-            address,
+            cache: CardBufferCache::new(CARD_CACHE_BYTES),
+            parts: Vec::new(),
+            count: 0,
         }
+    }
+
+    pub fn clear(&mut self) {
+        self.parts.clear();
+        self.count = 0;
+    }
+
+    pub fn clear_sources(&mut self) {
+        self.clear();
+        self.cache.clear();
+    }
+
+    fn rigid(
+        &mut self,
+        device: &wgpu::Device,
+        key: Prototype,
+        mut placement: Placement,
+        build: impl FnOnce() -> Option<Vec<LocalSample>>,
+    ) -> bool {
+        let Some(samples) =
+            self.cache
+                .get_or_upload_with(device, key, wgpu::BufferUsages::STORAGE, build)
+        else {
+            return false;
+        };
+        placement.range[0] = self.count as u32;
+        placement.range[1] = samples.pair_count;
+        self.count += samples.pair_count as usize;
+        self.parts.push(Input::Rigid(samples.buffer, placement));
+        true
     }
 }
 
 pub(crate) struct Sources<'a> {
+    pub cues: &'a [ActorParticleFrame],
     pub bundle: &'a VoxletWorldBundle,
     pub snapshot: &'a SimFrameSnapshot,
+    pub surfaces: &'a SurfelRendererState,
     pub bricks: &'a [Vec<BrickFramePoolMeta>],
     pub cards: &'a mut [CardPoolMeta],
     pub live: bool,
@@ -40,11 +122,12 @@ pub(crate) struct Sources<'a> {
 impl Sources<'_> {
     pub(super) fn collect(
         &mut self,
+        device: &wgpu::Device,
         cue: &ActorParticleFrame,
         (right, up, forward): (Vec3, Vec3, Vec3),
         budget: usize,
         replaced: &mut Replaced,
-        out: &mut Vec<Sample>,
+        out: &mut Inputs,
     ) {
         let frame = self.snapshot;
         let bundle = self.bundle;
@@ -53,32 +136,31 @@ impl Sources<'_> {
             .get(cue.layers.clone())
             .unwrap_or_default();
         let painted = layers.iter().filter(|layer| !layer.mask_only).count();
-        let parts = cue.cards.len() + painted + cue.surfels.len() + cue.bricks.len();
-        // Reassign unused slots from small parts. Source geometry is suppressed
-        // only if its own samples made it into this view's buffer.
-        let mut remaining = parts;
+        // Reassign unused slots from small parts. Suppress source geometry only
+        // when its own samples made it into this view's buffer.
+        let mut remaining = cue.cards.len() + painted + cue.surfels.len() + cue.bricks.len();
+        let end = out.count + budget;
         let mut share = |used: usize| {
-            let count = (budget - used).div_ceil(remaining);
+            let count = (end - used).div_ceil(remaining);
             remaining -= 1;
             count
         };
         for i in cue.cards.clone() {
-            let cap = share(out.len());
+            let cap = share(out.count);
             let Some(ci) = frame.card_instances.get(i) else {
                 continue;
             };
-            if cap == 0 || ci.backdrop.is_some() {
-                continue;
-            }
             let id = ci.card_index as usize;
             let Some(card) = bundle.cards.get(id) else {
                 continue;
             };
-            if self.live
-                && self
-                    .cards
-                    .get(id)
-                    .is_some_and(|m| m.uv_projection != IDENTITY_UV)
+            if cap == 0
+                || ci.backdrop.is_some()
+                || (self.live
+                    && self
+                        .cards
+                        .get(id)
+                        .is_some_and(|m| m.uv_projection != IDENTITY_UV))
             {
                 continue;
             }
@@ -88,20 +170,37 @@ impl Sources<'_> {
             } else {
                 ci.frame_index
             };
-            let before = out.len();
-            self.pixels(
+            let mut placement = Placement {
+                world: Mat4::from_cols(
+                    r.extend(0.),
+                    u.extend(0.),
+                    Vec4::ZERO,
+                    ci.anchor_world.extend(1.),
+                )
+                .to_cols_array_2d(),
+                size_pivot: [
+                    ci.size_voxels.x,
+                    ci.size_voxels.y,
+                    card.pivot_uv[0],
+                    card.pivot_uv[1],
+                ],
+                ..Placement::zeroed()
+            };
+            placement.pool[0] = 1;
+            replaced.cards[i] = self.grid(
+                device,
+                out,
                 id,
                 index as usize,
                 cap,
                 None,
+                placement,
                 |x, y| {
                     ci.anchor_world
                         + r * ((x / card.width as f32 - card.pivot_uv[0]) * ci.size_voxels.x)
                         + u * ((1. - y / card.height as f32 - card.pivot_uv[1]) * ci.size_voxels.y)
                 },
-                out,
             );
-            replaced.cards[i] = out.len() > before;
         }
         let mut projection = None;
         for (index, layer) in layers.iter().enumerate() {
@@ -109,8 +208,7 @@ impl Sources<'_> {
                 continue;
             }
             let i = cue.layers.start + index;
-            let cap = share(out.len());
-            // Sample the complete source pose before any particle replacements.
+            let cap = share(out.count);
             let control = if layer.mask_bone.is_some() || layer.bend.is_some() {
                 let projection = projection.get_or_insert_with(|| {
                     Projection::new(
@@ -127,31 +225,50 @@ impl Sources<'_> {
             } else {
                 None
             };
-            // Layer projections use the authored unsnapped camera, even below
-            // the world navigation minimum. Keep the same screen footprint.
+            // Project from the authored unsnapped camera even below its navigation minimum.
             let origin = self.frustum.snapped_target;
             let scale = self.frustum.half_h * 2. / frame.camera.ortho_height_voxels.max(0.0001);
-            let before = out.len();
-            self.pixels(
+            let placement = Placement {
+                world: layer.tile_to_world.to_cols_array_2d(),
+                target_scale: frame.camera.target.extend(scale).to_array(),
+                origin_size: origin.extend(0.).to_array(),
+                pool: [2, 0, 0, 0],
+                ..Placement::zeroed()
+            };
+            replaced.layers[i] = self.grid(
+                device,
+                out,
                 layer.card_index,
                 0,
                 cap,
                 control.as_ref(),
+                placement,
                 |x, y| {
                     let offset = layer.tile_to_world.transform_point3(Vec3::new(x, y, 0.))
                         - frame.camera.target;
                     origin + (right * offset.dot(right) + up * offset.dot(up)) * scale
                 },
-                out,
             );
-            replaced.layers[i] = out.len() > before;
         }
         for i in cue.surfels.clone() {
-            let cap = share(out.len());
+            let cap = share(out.count);
             let Some(inst) = frame.surfel_instances.get(i) else {
                 continue;
             };
+            let index = inst.surfel_index as usize;
+            let Some(asset) = self.surfaces.assets.get(index) else {
+                continue;
+            };
             if cap == 0
+                || asset.point_count == 0
+                || inst.matrix_count == 0
+                || (inst.is_skinned && !asset.is_skinned)
+                || inst.matrix_offset.saturating_add(inst.matrix_count) as usize
+                    > frame.surfel_skin_matrices.len()
+                || inst
+                    .morph_weight_offset
+                    .saturating_add(inst.morph_weight_count) as usize
+                    > frame.surfel_morph_weights.len()
                 || frame
                     .staging
                     .as_ref()
@@ -160,211 +277,156 @@ impl Sources<'_> {
             {
                 continue;
             }
-            let points = morph::sample_surfaces(
-                self.bundle,
-                std::slice::from_ref(inst),
-                &frame.surfel_skin_matrices,
+            let plan = Sampling::new(&asset.lod_levels, asset.point_count, cap as u32);
+            let uniform = asset.source_uniform(
+                inst,
+                plan,
+                out.count as u32,
                 &frame.surfel_morph_weights,
-                cap,
-                0.,
+                self.surfaces.weight_prefix(),
             );
-            replaced.surfels[i] = !points.is_empty();
-            out.extend(points.into_iter().enumerate().map(Sample::from_surface));
+            out.parts.push(Input::Surface(index, uniform));
+            out.count += plan.count as usize;
+            replaced.surfels[i] = true;
         }
         for i in cue.bricks.clone() {
-            let cap = share(out.len());
+            let cap = share(out.count);
             let Some(inst) = frame.brick_instances.get(i) else {
                 continue;
             };
             if cap == 0 {
                 continue;
             }
-            let points = morph::extract_indexed_brick_points(
-                self.bundle,
-                std::slice::from_ref(inst),
+            let key = Prototype::Shell {
+                brick: inst.brick_index,
+                frame: inst.frame_index,
+                dims: inst.dims,
+                pivot: inst.pivot.map(f32::to_bits),
+                remap: [inst.remap_pair0, inst.remap_pair1],
                 cap,
-                self.bricks,
-            );
-            replaced.bricks[i] = !points.is_empty();
-            out.extend(points.into_iter().enumerate().map(Sample::from_surface));
+            };
+            let mut placement = Placement {
+                world: inst.world_from_local.to_cols_array_2d(),
+                ..Placement::zeroed()
+            };
+            placement.origin_size[3] = inst.world_from_local.x_axis.truncate().length().max(0.05);
+            replaced.bricks[i] = out.rigid(device, key, placement, || {
+                let mut local = *inst;
+                local.world_from_local = Mat4::IDENTITY;
+                let points =
+                    morph::extract_indexed_brick_points(bundle, &[local], cap, self.bricks);
+                Some(
+                    points
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, point)| LocalSample {
+                            pos: point.pos,
+                            size: point.size,
+                            color: u32::from_le_bytes(point.rgba),
+                            address: i as u32,
+                        })
+                        .collect(),
+                )
+            });
         }
     }
 
-    fn pixels(
+    #[allow(clippy::too_many_arguments)]
+    fn grid(
         &mut self,
+        device: &wgpu::Device,
+        out: &mut Inputs,
         id: usize,
         frame: usize,
         cap: usize,
         control: Option<&Control>,
+        mut placement: Placement,
         world: impl Fn(f32, f32) -> Vec3,
-        out: &mut Vec<Sample>,
-    ) {
+    ) -> bool {
         let Some(card) = self.bundle.cards.get(id) else {
-            return;
+            return false;
+        };
+        let Some(meta) = self.cards.get_mut(id) else {
+            return false;
         };
         let (w, h) = (card.width as usize, card.height as usize);
         if cap == 0 || w == 0 || h == 0 || card.frame_count() == 0 {
-            return;
+            return false;
         }
-        let mask = if let Some(control) = control {
-            let Some(rgba) = control.mask_pixels(self.bundle) else {
-                return;
-            };
-            rgba
-        } else {
-            &[]
-        };
         let frame = frame.min(card.frame_count() - 1);
-        let mut decoder = self
-            .cards
-            .get_mut(id)
-            .and_then(|pool| pool.accessor.as_mut())
-            .map(|state| state.frames(card));
-        let indices = decoder.as_mut().and_then(|d| d.decode_indices(frame));
-        let rgba = card.rgba_frames.get(frame).map(|v| v.as_chunks::<4>().0);
-        let color = |i: usize| {
-            if card.is_indexed_palette() {
-                card.card_palette.get(*indices?.get(i)? as usize).copied()
-            } else if let Some(pixels) = rgba {
-                pixels.get(i).copied()
-            } else {
-                let mat = *card.frames.get(frame)?.get(i)?;
-                (mat != 0).then(|| self.bundle.palette.slot(mat).albedo_rgba)
-            }
-        };
-        // A regular, centered grid avoids scanning or allocating a full HD
-        // point cloud for one frame of a card sequence.
         let cols = ((cap as f64 * w as f64 / h as f64).sqrt() as usize).clamp(1, w.min(cap));
         let rows = h.min(cap / cols);
+        let key = Prototype::Grid {
+            card: id,
+            frame,
+            cells: [cols, rows],
+            control: control.copied().map(bytemuck::cast),
+        };
+        // Resident cards reuse their pool words directly. A paged frame may
+        // be evicted by a normal draw, and masks change source alpha.
+        let resident = meta.pages.is_none() && control.is_none();
+        if resident {
+            placement.pool[1] = if card.is_indexed_palette() {
+                2
+            } else if card.is_true_color() {
+                1
+            } else {
+                3
+            };
+            placement.pool[2] = meta.frame_offsets[frame];
+            placement.pool[3] = meta.palette_word_offset;
+        }
         let dx = w as f32 / cols as f32;
         let dy = h as f32 / rows as f32;
         let origin = world(0., 0.);
-        let size = (world(dx, 0.) - origin)
+        placement.origin_size[3] = (world(dx, 0.) - origin)
             .length()
             .max((world(0., dy) - origin).length());
-        for row in 0..rows {
-            let y = (row as f32 + 0.5) * dy;
-            for col in 0..cols {
-                let x = (col as f32 + 0.5) * dx;
-                let Some(mut rgba) = color(y as usize * w + x as usize) else {
-                    continue;
-                };
-                let (x, y) = if let Some(control) = control {
-                    let p = control.deform(Vec2::new(x, y), Vec2::new(w as f32, h as f32));
-                    rgba[3] = (rgba[3] as f32 * control.opacity(mask, p)).round() as u8;
-                    (p.x, p.y)
-                } else {
-                    (x, y)
-                };
-                if rgba[3] == 0 {
-                    continue;
+        placement.range[2..].copy_from_slice(&[w as u32, h as u32]);
+        out.rigid(device, key, placement, || {
+            let grid = GridFrame::new(card, frame, meta.accessor.as_mut())?;
+            let mask = if let Some(control) = control {
+                control.mask_pixels(self.bundle)?
+            } else {
+                &[]
+            };
+            let mut samples = Vec::new();
+            for row in 0..rows {
+                let y = (row as f32 + 0.5) * dy;
+                for col in 0..cols {
+                    let x = (col as f32 + 0.5) * dx;
+                    let Some(id) = grid.id([x as u32, y as u32]) else {
+                        continue;
+                    };
+                    let mut rgba = match grid.color(id) {
+                        Some(GridColor::Rgba(rgba)) => rgba,
+                        Some(GridColor::Material(slot)) if slot != 0 => {
+                            self.bundle.palette.slot(slot).albedo_rgba
+                        }
+                        _ => continue,
+                    };
+                    let mut p = Vec2::new(x, y);
+                    if let Some(control) = control {
+                        p = control.deform(p, Vec2::new(w as f32, h as f32));
+                        rgba[3] = (rgba[3] as f32 * control.opacity(mask, p)).round() as u8;
+                    }
+                    if rgba[3] == 0 {
+                        continue;
+                    }
+                    samples.push(LocalSample {
+                        pos: [p.x, p.y, 0.],
+                        size: 1.,
+                        color: if resident {
+                            id
+                        } else {
+                            u32::from_le_bytes(rgba)
+                        },
+                        // Preserve the original sampled-grid seed through alpha rejection.
+                        address: (row * cols + col) as u32,
+                    });
                 }
-                out.push(Sample {
-                    pos: world(x, y),
-                    size,
-                    rgba,
-                    address: row * cols + col,
-                });
             }
-        }
+            Some(samples)
+        })
     }
-}
-
-#[cfg(test)]
-#[test]
-fn particle_sources_follow_bent_layer_opacity_without_emitting_mask_only_art() {
-    use crate::{
-        camera_uniform::compute_camera_frustum, tests::make_card_test_bundle, VoxletGpuRenderer,
-    };
-    use glam::Mat4;
-    use voxlet_format::{LayerSampling, ParticleMotion};
-    use voxlet_sim::{layers::EvaluatedLayer, VoxletSimulation};
-
-    let mut bundle = make_card_test_bundle();
-    let mut mask = bundle.cards[0].clone();
-    mask.id = "mask".into();
-    for (i, pixel) in mask.rgba_frames[0]
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .enumerate()
-    {
-        pixel.copy_from_slice(&[0, 0, 255, if i % 16 < 8 { 128 } else { 0 }]);
-    }
-    bundle.cards.push(mask);
-    for pixel in bundle.cards[0].rgba_frames[0]
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-    {
-        pixel.copy_from_slice(&[255, 0, 0, 128]);
-    }
-    let mut frame = VoxletSimulation::new(bundle.clone()).step(0.);
-    frame.camera.target = Vec3::ZERO;
-    frame.camera.pitch_rad = 0.;
-    frame.camera.yaw_rad = 0.;
-    frame.camera.ortho_height_voxels = 16.;
-    let paint = EvaluatedLayer {
-        actor_index: 0,
-        bone_index: 0,
-        card_index: 0,
-        pixels_per_voxel: 1.,
-        frame: 0,
-        sampling: LayerSampling::Nearest,
-        mask_bone: Some(1),
-        mask_only: false,
-        bend: Some([2., 0.]),
-        tile_to_world: Mat4::from_cols(
-            Vec3::X.extend(0.),
-            (-Vec3::Z).extend(0.),
-            Vec3::Y.extend(0.),
-            Vec3::new(-8., 0., 8.).extend(1.),
-        ),
-    };
-    frame.layer_instances = vec![
-        paint,
-        EvaluatedLayer {
-            bone_index: 1,
-            card_index: 1,
-            mask_bone: None,
-            mask_only: true,
-            bend: None,
-            ..paint
-        },
-    ];
-    let cue = ActorParticleFrame {
-        actor_index: 0,
-        motion: ParticleMotion::Ripple,
-        progress: 0.5,
-        cards: 0..0,
-        bricks: 0..0,
-        surfels: 0..0,
-        layers: 0..2,
-    };
-    let mut pool =
-        VoxletGpuRenderer::prepare_voxel_pool(&bundle, &wgpu::Limits::default(), 0).unwrap();
-    let frustum = compute_camera_frustum(&bundle, &frame, 16, 16, 0);
-    let mut replaced = Replaced::new(&frame);
-    let mut samples = vec![];
-    Sources {
-        bundle: &bundle,
-        snapshot: &frame,
-        bricks: &[],
-        cards: &mut pool.card_frame_offsets,
-        live: true,
-        frustum: &frustum,
-    }
-    .collect(
-        &cue,
-        morph::camera_basis_from_state(frame.camera),
-        256,
-        &mut replaced,
-        &mut samples,
-    );
-    assert_eq!(replaced.layers, [true, false]);
-    assert!(samples.iter().all(|s| s.rgba == [255, 0, 0, 64]));
-    let moved = samples.iter().find(|s| s.address == 7 * 16 + 5).unwrap();
-    assert_eq!(moved.pos, Vec3::new(-1.125, 0., 0.5));
-    // A point originally in the window moved beyond its right edge.
-    assert!(!samples.iter().any(|s| s.address == 7 * 16 + 7));
 }

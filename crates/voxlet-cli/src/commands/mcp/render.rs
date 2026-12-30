@@ -173,7 +173,7 @@ fn render(
                 );
                 view.frame.night_blend = night;
                 let (rgba, stats) = renderer
-                    .render_observation(bundle, &view.frame, size, upscale, time.is_none())
+                    .render_view_observation(bundle, &view, size, upscale, time.is_none())
                     .map_err(|e| format!("GPU render failed at {} ms: {e}", view.frame.time_ms))?;
                 // Avoid expanding an entire crowd for every tile of a contact sheet.
                 let actions: Vec<_> = view

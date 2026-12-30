@@ -1,22 +1,22 @@
 import { mountCourier, type Look } from '../../creation/courier.ts';
-import { useEffect, useState, useRef, type RefObject } from 'react';
-import { VoxletStage, type VoxletStageHandle } from '@voxlet/web';
+import { useEffect, useLayoutEffect, useState, useRef, type RefObject } from 'react';
+import { createVoxletLayer, VoxletEffects, VoxletStage, type VoxletStageHandle } from '@voxlet/web';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { Desktop, Snapshot } from '../../world/runtime.ts';
 import type { Life } from '../../life/index.ts';
 import type { Mood } from '../../world/schema.ts';
-import { poseCanvas } from './poses.ts';
 import bundle from './starbridge.vxc?url';
-import { draw } from './draw.ts';
 import { Director } from './director.ts';
 import { accents } from './accents.ts';
 import { Courier, configure, view, type Landmarks } from './courier.ts';
 import { overscan } from './pace.ts';
 import { screenMotion } from './screen.ts';
 import { clamp } from './travel.ts';
+import { mountLayer, type LayerState } from '../layer.ts';
 
 type Props = {
   look?: Look;
+  onReady: (ready: boolean) => void;
   desktop: Desktop;
   mood?: Mood;
   awake: boolean;
@@ -31,10 +31,11 @@ type Props = {
 export function Visitor(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<VoxletStageHandle>(null);
-  const status = useRef<'loading' | 'ready' | 'failed'>('loading');
+  const courier = useRef<Courier | null>(null);
+  const surface = useRef<ReturnType<typeof mountLayer> | null>(null);
   const input = useRef(props);
-  const refresh = useRef<() => void>(() => {});
-  const { position, desktop, life } = props;
+  const [viewState, setViewState] = useState<LayerState>({ phase: 'loading', reason: '' });
+  const { position, desktop, life, onReady } = props;
   const [variant, changeVariant] = useState<Uint8Array>();
   const colorKey = JSON.stringify(props.look);
   useEffect(() => {
@@ -54,52 +55,89 @@ export function Visitor(props: Props) {
       active = false;
     };
   }, [colorKey, desktop]);
+  // The source owns readiness. A palette change loads new bytes into the
+  // same stage, while a failed stage can be unmounted and later recreated.
+  useLayoutEffect(() => {
+    surface.current?.suspend();
+    const layer = stage.current?.getCanvasElement()?.parentElement;
+    if (layer) layer.style.opacity = '0';
+    return () => { courier.current = null; };
+  }, [variant]);
+
   useEffect(() => {
     input.current = props;
-    refresh.current();
+    surface.current?.refresh();
   }, [props]);
 
-  function failed(reason: unknown) {
-    if (status.current === 'failed') return;
-    status.current = 'failed';
-    life.cancel();
-    console.warn('Starbridge playback unavailable', reason);
-    refresh.current();
-  }
-
   useEffect(() => {
-    const el = canvas.current!;
-    const c = el.getContext('2d');
-    if (!c) return;
+    const el = canvas.current;
+    if (!el) return;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-    let arrival: HTMLCanvasElement | undefined = poseCanvas('arrival');
-    let seated: HTMLCanvasElement | undefined;
     const d = new Director(life);
-    const courier = new Courier();
-    let clock = 0,
-      last = performance.now(),
-      animation = 0;
-    let tapped = -Infinity,
-      touch = false,
-      querying = false;
+    const batch = new VoxletEffects(1000, 1000);
+    let clock = 0;
+    let tapped = -Infinity;
+    let touch = false;
+    let querying = false;
     let target: number | undefined;
-    const screen = screenMotion(d, el, () => refresh.current());
+    setViewState({ phase: 'loading', reason: '' });
+    onReady(false);
+    const mounted = mountLayer(el, createVoxletLayer, (state) => {
+      if (state.phase === 'failed') {
+        courier.current = null;
+        const layer = stage.current?.getCanvasElement()?.parentElement;
+        if (layer) layer.style.opacity = '0';
+        console.warn('Starbridge playback unavailable', state.reason);
+        detach();
+      }
+      setViewState(state);
+      onReady(state.phase === 'ready');
+    });
+    surface.current = mounted;
+    const screen = screenMotion(d, el, mounted.refresh);
     const track = (e: PointerEvent) => {
       if (d.chasing) target = screen.cursor(e.clientX);
     };
+    const motionChanged = () => {
+      screen.recenterDrawing();
+      mounted.refresh();
+    };
+    const resize = new ResizeObserver(mounted.refresh);
+    resize.observe(el);
+    document.addEventListener('visibilitychange', mounted.refresh);
+    reduce.addEventListener('change', motionChanged);
     if (!isTauri()) window.addEventListener('pointermove', track);
     desktop.visitor = () => ({
-      ready: status.current === 'ready',
-      unavailable: status.current === 'failed' || undefined,
+      ready: mounted.phase === 'ready',
+      unavailable: mounted.phase === 'failed' || undefined,
       clip: d.visibleClip,
-      model: status.current === 'ready' ? 'starbridge-3d' : undefined,
+      model: mounted.phase === 'ready' ? 'starbridge-3d' : undefined,
       peeking: d.peeking,
     });
-    function paint(now: number) {
+    let detached = false;
+    function detach() {
+      if (detached) return;
+      detached = true;
+      resize.disconnect();
+      document.removeEventListener('visibilitychange', mounted.refresh);
+      reduce.removeEventListener('change', motionChanged);
+      window.removeEventListener('pointermove', track);
+      life.cancel();
+      screen.dispose();
+      position(0, 0, 'idle', 0);
+    }
+
+    if (!('gpu' in navigator)) mounted.fail('当前窗口没有 WebGPU，无法显示 3D 伙伴。');
+    mounted.start((accentsLayer, _now, elapsed) => {
+      const player = stage.current;
+      const layer = player?.getCanvasElement()?.parentElement;
+      const actor = courier.current;
+      if (!player || !layer || !actor || document.hidden || !el.clientWidth) return;
+      const size = Math.max(1, Math.round(el.clientWidth * (devicePixelRatio || 1)));
+      if (size !== el.width) el.width = el.height = size;
       const { awake, mood = 'idle', gaze, tap, paused, request } = input.current;
       const frozen = paused || screen.held;
-      const dt = frozen || reduce.matches ? 0 : clamp(now - last, 0, 80);
-      last = now;
+      const dt = frozen || reduce.matches ? 0 : clamp(elapsed, 0, 80);
       clock += dt / 1000;
       const space = screen.space;
       const pointer = awake ? gaze.current : null;
@@ -108,24 +146,6 @@ export function Visitor(props: Props) {
         : null;
       if (tap && !touch) tapped = clock;
       touch = tap;
-      const player = stage.current;
-      const layer = player?.getCanvasElement()?.parentElement;
-      if (status.current === 'failed') {
-        if (layer) layer.style.opacity = '0';
-        arrival = undefined;
-        seated ??= poseCanvas('seated');
-        draw(c!, seated, clock, {
-          mood,
-          gazeX: focus?.x ?? 0,
-          gazeY: focus?.y ?? 0,
-          attention: Number(awake),
-          tap: clock - tapped,
-          reduced: reduce.matches,
-        });
-        position(0, 0, 'idle', space.size);
-        return;
-      }
-      if (status.current !== 'ready' || !layer || !player) return;
       if (!d.chasing) target = undefined;
       if (isTauri() && d.chasing && !frozen && !querying) {
         querying = true;
@@ -154,95 +174,85 @@ export function Visitor(props: Props) {
           space,
           now: Date.now(),
         });
-      let drawing: Landmarks | null;
-      try {
-        drawing = courier.draw(player, d, dt, tap, focus, reduce.matches);
-        if (!drawing) return;
-      } catch (e) {
-        failed(e);
-        return;
-      }
-      arrival = undefined;
+      const drawing = actor.draw(player, d, dt, tap, focus, reduce.matches);
+      if (!drawing) return false;
+      accents(batch, d, drawing, clock, clock - tapped);
+      if (!accentsLayer.draw(batch)) return false;
       layer.style.opacity = '1';
-      accents(c!, d, drawing, clock, clock - tapped);
       const f = screen.present(frozen || reduce.matches);
       position(f.localX, f.localY, d.visibleClip, space.size, drawing);
-    }
-    function tick(now: number) {
+      return true;
+    }, () => {
+      if (reduce.matches || input.current.paused) return null;
       const active = d.carrying || input.current.awake || clock - tapped < 1.4 || d.clip !== 'idle';
       const resting = d.clip === 'sleep' && d.time > 4500;
-      if (now - last >= 1000 / (resting ? 12 : active ? 60 : 30) - 1) paint(now);
-      animation = requestAnimationFrame(tick);
-    }
-    function reset() {
-      cancelAnimationFrame(animation);
-      if (document.hidden || !el.clientWidth) return;
-      const size = Math.round(el.clientWidth * devicePixelRatio);
-      if (size !== el.width) el.width = el.height = size;
-      if (arrival) {
-        c!.clearRect(0, 0, size, size);
-        c!.drawImage(arrival, 0, 0, size, size);
-      }
-      last = performance.now();
-      paint(last);
-      if (!reduce.matches && !input.current.paused) animation = requestAnimationFrame(tick);
-    }
-    refresh.current = reset;
-    const resize = new ResizeObserver(reset);
-    resize.observe(el);
-    document.addEventListener('visibilitychange', reset);
-    const motionChanged = () => {
-      screen.recenterDrawing();
-      reset();
-    };
-    reduce.addEventListener('change', motionChanged);
-    reset();
+      return 1000 / (resting ? 12 : active ? 60 : 30) - 1;
+    });
     return () => {
-      refresh.current = () => {};
+      surface.current = null;
+      mounted.dispose();
       desktop.visitor = undefined;
-      life.cancel();
-      screen.dispose();
-      resize.disconnect();
-      window.removeEventListener('pointermove', track);
-      document.removeEventListener('visibilitychange', reset);
-      reduce.removeEventListener('change', motionChanged);
-      cancelAnimationFrame(animation);
-      position(0, 0, 'idle', 0);
+      onReady(false);
+      detach();
     };
-  }, [position, desktop, life]);
+  }, [position, desktop, life, onReady]);
 
   return (
-    <div className="visitor" aria-hidden="true">
-      <canvas ref={canvas} width={500} height={500} />
-      <VoxletStage
-        ref={stage}
-        className="visitor-stage"
-        bundleUrl={variant ? undefined : bundle}
-        bundleBytes={variant}
-        transparent
-        rawSurfelColor
-        interactive={false}
-        renderSize={view}
-        pixelUpscale={1}
-        style={{
-          position: 'absolute',
-          top: '50%',
-          left: '50%',
-          transform: 'translate(-50%, -50%)',
-          width: overscan * 100 + '%',
-          height: overscan * 100 + '%',
-          imageRendering: 'auto',
-        }}
-        onSourceLoaded={() => {
-          const player = stage.current;
-          if (!player) return;
-          configure(player);
-          if (status.current === 'failed') return;
-          status.current = 'ready';
-          refresh.current();
-        }}
-        onError={failed}
+    <div className="visitor" aria-hidden={viewState.phase === 'ready' || undefined}>
+      <canvas
+        ref={canvas}
+        width={500}
+        height={500}
+        aria-hidden="true"
+        style={{ visibility: viewState.phase === 'ready' ? 'visible' : 'hidden' }}
       />
+      {viewState.phase !== 'failed' && (
+        <VoxletStage
+          ref={stage}
+          className="visitor-stage"
+          bundleUrl={variant ? undefined : bundle}
+          bundleBytes={variant}
+          transparent
+          rawSurfelColor
+          interactive={false}
+          renderSize={view}
+          pixelUpscale={1}
+          style={{
+            position: 'absolute',
+            top: '50%',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            width: overscan * 100 + '%',
+            height: overscan * 100 + '%',
+            imageRendering: 'auto',
+          }}
+          onSourceLoaded={() => {
+            const player = stage.current;
+            const mounted = surface.current;
+            if (!player || !mounted) return;
+            try {
+              configure(player);
+              if (mounted.phase === 'failed') return;
+              courier.current = new Courier();
+              mounted.refresh();
+            } catch (error) {
+              mounted.fail(error);
+            }
+          }}
+          onError={(reason) => surface.current?.fail(reason)}
+        />
+      )}
+      {viewState.phase === 'failed' && (
+        <div
+          className="art-loading"
+          data-hit=""
+          role="alert"
+          style={{ position: 'absolute', inset: 0, margin: 'auto', pointerEvents: 'auto' }}
+        >
+          <strong>无法启动 GPU 渲染</strong>
+          {viewState.reason && <span>{viewState.reason}</span>}
+        </div>
+      )}
     </div>
   );
 }

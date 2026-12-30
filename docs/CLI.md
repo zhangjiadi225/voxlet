@@ -10,6 +10,7 @@ Use `--list` for available schemas, `--example` for a starter input and `--schem
 voxlet schema --list
 voxlet schema pixel-grid --example > sprite.json
 voxlet schema storyboard --schema
+voxlet schema effects --schema
 ```
 
 ## 1. `voxlet craft-pixel`
@@ -100,8 +101,20 @@ voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>
 ## 8. `voxlet build`
 Compiles and validates a scene recipe into a compressed, addressable **`.vxc`** bundle with declared capability flags.
 ```bash
-voxlet build <scene.json> --out <bundle.vxc>
+voxlet build <scene.json | input.vxc> --out <bundle.vxc> [--grid-edits changes.json] [--compact] [--json]
 ```
+
+Optional `--grid-edits` operations run in array order before validation and saving. The example paints one source cell and gives it a separate 600 ms departure and return clip.
+
+```json
+[
+  {"at":{"rigId":"hero","part":"wing","frame":0,"id":42},"expected":{"rgba":[255,200,100,255]},"color":{"rgba":[255,240,170,192]}},
+  {"at":{"rigId":"hero","part":"wing","frame":0,"id":42},"flight":{"clip":"spark","durationMs":600,"offset":[6,-8]}}
+]
+```
+
+* Copy an address from `inspect --particle` or the optional `hit.particle` in a live layer pick. A part edit updates the rig for all its actors and isolates the drawing from other parts sharing its storage. Use `{"cardId":"wing","frame":0,"id":42}` to edit all references to an asset. Pass `{"material":3}` for a material grid. The optional `expected` value rejects a stale color before any output is written.
+* A flight requires an occupied rig cell, a new clip name and a duration of at least 16 ms. It adds a child part with a single cell and one drawing with the source cell removed. The offset peaks halfway through the clip in source cells, positive right and down. The original drawing returns at the end. A layer used as a stencil cannot detach a particle. Use the existing `playActorClip` or `seekActorTimeMs` controls to run the new rest-pose clip on one actor. The JSON result lists generated part names in `grid_flights`.
 
 ## 9. `voxlet video`
 Review and annotate a local video project, extract layers, then promote approved slices to a `.vxlib` library and search it. Frame ranges are half-open.
@@ -128,8 +141,11 @@ voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vx
 ## 12. `voxlet inspect`
 Exports the 3D scene graph, spatial relations, issues and camera framing. Pass `--summary --json` to list actors, clips, sockets, `camera_presets` and a `quick_embed` example.
 ```bash
-voxlet inspect <scene.json | bundle.vxc> [--summary] [--json]
+voxlet inspect <scene.json | bundle.vxc> [--summary | --particle <address-json>] [--json]
+voxlet inspect hero.vxc --particle '{"rigId":"hero","part":"wing","frame":0,"id":42}'
 ```
+
+The JSON summary lists `grids` and each rig’s `gridParts`. A particle ID is `y * width + x` from the top left, including empty slots. Regular cards use their own dimensions. A live layer uses its original canvas and drawing index even when its tiles have different crop origins. `--particle` returns the address, exact RGBA or material value, and occupancy. A filtered live pick supplies a contributing source cell even when the projected pointer falls over a transparent hole.
 
 ## 13. `voxlet mcp`
 Runs the native stdio JSON-RPC 2.0 MCP server. Discover `tools/list`, `resources/list` and `prompts/list` at runtime. Use `voxlet_entity_query` or `voxlet_entity_edit` with `{path, request}` and the `author-entity` prompt for editable assets.
@@ -154,6 +170,35 @@ voxlet render-video <bundle.vxc | scene.json> --out <path> \
 ```
 
 Use `--clock exact` to evaluate events at their authored times, including between frames. The default `legacy` mode preserves older exports. See [sampling and event order](ANIMATION.md#export-at-exact-event-times).
+
+### Replaying a performance
+
+```bash
+voxlet render-video scene.vxc --performance show.json --out frames --format png-seq
+```
+
+A version 1 recording supplies `width`, `height`, `fps`, `upscale`, `transparent`
+and the ordered `frames`. Each frame supplies `dtMs` plus optional host `packets`,
+`effects` and packed `viewEffects`. It owns the camera and timing. Apply these
+commands in order before each step. Zero delta evaluates a held pose. Use even
+dimensions for MP4 or WebM. The recording contains controls and references to
+the supplied scene. Keep this intermediate file outside the asset library.
+
+### `voxlet effects`
+
+```bash
+voxlet effects --scene scene.vxc --example --out base.json
+voxlet effects base.json extra.json --scene scene.vxc --replace-clips --shift-ms 200 --out combined.json --json
+voxlet render-video scene.vxc --effects combined.json --out demo.mp4 --duration-ms 4000
+```
+
+Inputs are arrays of [effect commands](EFFECTS.md). Use `--drop-id ID` to remove
+a clip. Replacement preserves the first active slot, and time shifts reject overflow.
+With `--scene` the GPU-free preflight checks anchors, light samples and the cumulative
+budget in command order. Without a scene the report covers structure and references
+only. Outputs are write-once. MCP clients can call `voxlet_effects` with `scene_path`
+or the active scene, `read_paths`, `commands`, `drop_ids`, `replace_clips`, `shift_ms`
+and `out_path`. The discovery resource is `voxlet://schemas/effects`.
 
 ## 16. `voxlet bench`
 Measures [offscreen rendering](BENCHMARK_REPORT.md) in two passes. Compare `pipelined_avg_ms` for throughput and `total_p95_ms` for per-frame latency including the GPU wait. The reciprocal fields do not measure screen presentation. Record the output and internal size, actual actor count, adapter and backend. A missed `--target-fps` budget produces a warning.

@@ -57,10 +57,6 @@ export async function open(bytes: Uint8Array) {
   } catch(error) { engine.free(); throw error; }
   const previous=new Map<string,Pose>();
   const levels=new Map<string,number>();
-  const cache=document.createElement('canvas');
-  cache.width=width;
-  cache.height=height;
-  const c=cache.getContext('2d')!;
   return {
     close(){ engine.free(); },
     render(progress:number) {
@@ -81,10 +77,10 @@ export async function open(bytes: Uint8Array) {
       }
       if(update){
         if(!stepObserved(engine,0).frame) {levels.clear();throw frameSkipped;}
-        c.clearRect(0,0,width,height);
-        c.drawImage(canvas,0,0);
+        // The caller captures this surface before the browser presents it.
+        // Its retained texture remains valid across holds and camera pans.
+        return canvas;
       }
-      return cache;
     },
   };
 }

@@ -55,6 +55,7 @@ pub(super) fn frame_json(
             "clip": pose.resolved,
             "position": pose.root.w_axis.truncate().to_array(),
             "progress": pose.progress,
+            "resolvedParams": pose.resolved_params,
             "bones": bones,
             "cards": frame.card_instances[pose.cards.clone()].iter().map(|card| card.frame_index).collect::<Vec<_>>()
         })
@@ -183,7 +184,7 @@ impl VoxletEngineRuntime {
             let frame_id = self.live_layer_frame_id(sim, &gpu.renderer)?;
             let hit = gpu
                 .renderer
-                .pick_live_layer_at(
+                .pick_live_particle_at(
                     &sim.bundle,
                     frame_id,
                     [gpu.config.width, gpu.config.height],

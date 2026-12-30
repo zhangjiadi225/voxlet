@@ -8,7 +8,7 @@ import { frameSkipped } from './story/assets';
 import { byId,createControls } from './story/controls';
 import { GlassSound } from './story/sound';
 import { Transport } from './story/transport';
-import { contacts,crouch,ease,introMs,introFade,prologueMs,sparkAt,landing,sample,sillClip,portraitQuery,type Point } from './story/shots';
+import { contacts,crouch,ease,introMs,introFade,prologueMs,sparkAt,landing,sample,portraitQuery,type Point } from './story/shots';
 
 const previewSources=import.meta.env.DEV&&new URLSearchParams(location.search).has('director');
 // Review the first beat at real speed without requiring a director export.
@@ -18,11 +18,13 @@ const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 const portrait=matchMedia(portraitQuery);
 const light=byId<HTMLCanvasElement>('light');
 const stage=new Stage(byId('set'));
-const arrival=dawn(byId('dawn'));
+let arrival: Awaited<ReturnType<typeof dawn>> | undefined;
 const landscape=new Landscape();
-const paintStreet=street(byId('street'),landscape,stage.cast);
+let road: Awaited<ReturnType<typeof street>> | undefined;
 const transport=new Transport(wake);
-const ui=createControls(transport,()=>{intro=0;ripple=undefined;transport.move(0)},turnPixel,wake);
+const events = new AbortController();
+const { signal } = events;
+const ui=createControls(transport,()=>{intro=0;ripple=undefined;transport.move(0)},turnPixel,wake,signal);
 const audio=byId('sound');
 const sound=new GlassSound();
 let live:LiveStage|undefined;
@@ -118,16 +120,15 @@ function draw(now:number,engine:LiveStage){
   // Before the first gap opens, the sky completely covers the harbor.
   let harbor;
   if(prepared&&(opening>prologueMs||f.ms>0)){
-    f.road=paintStreet(f,density);
+    f.road=road!.paint(f,density);
     harbor=stage.draw(f,density);
     f.flight=across(f);
   }
-  arrival.paint(f,opening,harbor);
+  arrival!.paint(f,opening,harbor);
   ui.display(f);
   // Keep the sill lit even between the palm fading and the side rig rising.
   const effects=!!f.intro||!!f.gift||!!f.ripple||!!f.light||f.ms>=crouch;
   light.classList.toggle('crossing',!!f.flight);
-  light.style.clipPath=sillClip(f);
   if(effects)engine.draw(f);
   light.style.opacity=effects?'1':'0';
   if(import.meta.env.DEV){
@@ -141,16 +142,23 @@ async function start(){
   if(!supportsGPU)throw Error('WebGPU unavailable');
   const engine=await mount(light,previewSources);
   if(closed){engine.close();return;}
+  const opening = await dawn(byId('dawn')).catch(error => { engine.close(); throw error; });
+  if (closed) { opening.close(); engine.close(); return; }
+  arrival = opening;
   live=engine;
   ui.stage.dataset.engine='scene';
   if(!previewSources)wake();
   if(firstAct)return;
   await Promise.all([stage.mount(previewSources),landscape.mount(previewSources)]);
   if(closed)return;
+  const world = await street(byId('street'), landscape, stage.cast);
+  if (closed) { world.close(); return; }
+  road = world;
   prepared=true;
   last=0;
   if(previewSources){
     const {attach}=await import('./director');
+    if (closed) return;
     attach(transport,stage,landscape,engine);
   }
   ui.stage.dataset.stage=stage.status;
@@ -161,7 +169,7 @@ window.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch'||reduce.matches||transport.paused)return;
   aim[0]=2*e.clientX/innerWidth-1;
   aim[1]=2*e.clientY/innerHeight-1;
-},{passive:true});
+},{passive:true,signal});
 ui.stage.addEventListener('click',e=>{
   if((e.target!==ui.stage&&e.target!==sail)||transport.ms||transport.running||intro<introMs)return;
   sound.hit(false);
@@ -169,19 +177,23 @@ ui.stage.addEventListener('click',e=>{
     origin:[e.clientX,e.clientY],start:time-(reduce.matches?375:0),sail:e.target===sail,
   };
   wake();
-});
-reduce.addEventListener('change',wake);
-ui.dialog.addEventListener('close',()=>{last=0;wake();});
+},{signal});
+reduce.addEventListener('change',wake,{signal});
+ui.dialog.addEventListener('close',()=>{last=0;wake();},{signal});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){cancelAnimationFrame(raf);raf=0;}
   else {last=0;wake();}
-});
+},{signal});
 function close(){
   if(closed)return;
   closed=true;
   cancelAnimationFrame(raf);
+  events.abort();
+  audio.onclick=null;
   ui.close();stage.close();live?.close();landscape.close();sound.close();
+  arrival?.close();road?.close();
+  arrival=undefined;road=undefined;live=undefined;
 }
-window.addEventListener('pagehide',e=>{if(!e.persisted)close();});
+window.addEventListener('pagehide',e=>{if(!e.persisted)close();},{signal});
 if(import.meta.hot)import.meta.hot.dispose(close);
 void start().catch(fail);

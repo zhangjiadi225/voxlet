@@ -97,6 +97,43 @@ function engine(generation, {
   };
 }
 
+test('a recording preserves reversible lighting, rejects malformed post controls before replay', () => {
+  const live = engine('live');
+  const session = recordVoxletSession(live, 'lit');
+  const grade = { brightness: 1.5, feather: [.1, .2, .1, .2], crop: [0, 0, 1, .75], shadows: [[4, 0x99ccff, .4]] };
+  const field = { tracks: [[.2, .3, 1, 1, 2, -1, 1]], anchors: [[0, .2]], diffusion: [[1.5, .7]] };
+  const rgb = [.7, .9, 3];
+  const layer = { kind: 'gather', controls: [.1, .2, 0, 0], count: 5, samples: 12, colors: Array(6).fill(rgb) };
+  const flare = { center: [0, .1], color: rgb, glow: [[.05, .2], [.01, 1]], rays: [[0, .4, 2, 1]] };
+  const sample = { time: .5, emitters: [layer], flares: [flare] };
+  session.sendEffectCommand({ op: 'grade', grade });
+  session.sendEffectCommand({ op: 'lightField', field });
+  session.sendEffectCommand({ op: 'lightSample', sample });
+  session.stepObserved(16);
+  session.sendEffectCommand({ op: 'lightSample', sample: { ...sample, time: 0 } });
+  session.sendEffectCommand({ op: 'lightField', field: null });
+  session.sendEffectCommand({ op: 'grade', grade: null });
+  session.stepObserved(0);
+  const recording = validateVoxletSession(JSON.parse(JSON.stringify(session.finish())));
+  const fresh = engine('new');
+  assert.equal([...replayVoxletSession(fresh, 'lit', recording)].length, 2);
+  assert.deepEqual(fresh.writes, live.writes);
+  for (const command of [
+    { op: 'grade' }, { op: 'grade', grade: { sepia: 2 } }, { op: 'grade', grade: { feather: [0, 1] } },
+    { op: 'grade', grade: { crop: [0, 0, 1, 1.2] } },
+    { op: 'grade', grade: { shadows: [[2, -1, .2]] } }, { op: 'lightField', field: { tracks: [[0, 0]] } },
+    { op: 'lightField', field: { diffusion: [[-1, .4]] } }, { op: 'lightSample', sample: null },
+    ...[{ samples: 1 }, { kind: 'unknown' }, { controls: [] }, { colors: [rgb] }, { extra: true }]
+      .map(bad => ({ op: 'lightSample', sample: { ...sample, emitters: [{ ...layer, ...bad }] } })),
+    { op: 'lightSample', sample: { ...sample, flares: [{ ...flare, rays: [[0, 0, 3, 1]] }] } },
+    { op: 'lightSample', sample: { ...sample, atmosphere: { power: 1 } } },
+  ]) {
+    const invalid = structuredClone(recording);
+    invalid.entries[0].command = command;
+    assert.throws(() => validateVoxletSession(invalid), /Invalid recorded effect/);
+  }
+});
+
 test('record confirmed turns, host effects and every delta. Replay uses fresh cursors and no decisions', () => {
   const live = engine('live', { missingFrame: true });
   const session = recordVoxletSession(live, 'relay');
@@ -435,8 +472,15 @@ test('edit a copy without re-deciding or mutating the original, recomputing subs
   world.tracks[0].at = { world: [0, 0, 1] };
   const beam = glow();
   beam.tracks[0].effect = { kind: 'beam', to: { actor: 'right' }, width: 2 };
+  const field = glow();
+  field.tracks[0].effect = { kind: 'field', count: 12, size: 2, to: { actor: 'right' } };
+  const fieldToWorld = structuredClone(field);
+  fieldToWorld.tracks[0].effect.to = { world: [0, 0, 1] };
+  const preset = glow();
+  preset.tracks[0].effect = { kind: 'preset', motion: 'wind', to: 0.5 };
+  assert.deepEqual((await edit(5, { op: 'effect', command: preset })).entries[5].command, preset);
   for (const other of [{ op: 'clear' }, { op: 'clock', timeMs: null }, { op: 'cancel', id: 'light' },
-    { ...command, id: 'other' }, target, world, beam]) {
+    { ...command, id: 'other' }, target, world, beam, field, fieldToWorld]) {
     await assert.rejects(edit(5, { op: 'effect', command: other }), /scope/);
   }
   const packet = { ...move('left'), duration_ms: 240 };

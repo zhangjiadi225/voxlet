@@ -1,28 +1,83 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { VoxletEffects } from '@voxlet/web/runtime';
 import { actions } from '../src/art/visitor/actions.ts';
 import { strideAt, height } from '../src/art/visitor/pace.ts';
 import { length } from '../src/art/visitor/timing.ts';
-import { posePixels } from '../src/art/visitor/poses.ts';
+import { accents } from '../src/art/visitor/accents.ts';
 import { withDepthLoad } from '../src/art/visitor/webkit.ts';
 
-test('courier poses survive startup without a player and keep a transparent background', () => {
-  for (const id of ['arrival', 'seated']) {
-    const { width, height, pixels } = posePixels(id);
-    const alpha = (x, y) => pixels[(y * width + x) * 4 + 3];
-    assert.equal(width, height);
-    assert.ok(width > 0 && width <= 256);
-    for (let i = 0; i < width; i++) {
-      assert.equal(alpha(i, 0) + alpha(i, height - 1) + alpha(0, i) + alpha(width - 1, i), 0);
-    }
-    assert.equal(alpha(width / 2, height / 2), 255);
-    // The animated eyes and lamp are defined in the 1254-unit seated portrait.
-    if (id === 'seated') {
-      for (const [x, y] of [[741, 422], [870, 475], [1090, 777]]) {
-        assert.equal(alpha(Math.round((x * width) / 1254), Math.round((y * height) / 1254)), 255);
-      }
-    }
+const STRIDE = 16;
+
+const landmarks = {
+  face: { x: 500, y: 360 },
+  hip: { x: 500, y: 640 },
+  shoulder: { x: 500, y: 480 },
+  hand: { x: 420, y: 520 },
+  lamp: { x: 700, y: 560 },
+  left: { x: 460, y: 880 },
+  right: { x: 540, y: 880 },
+};
+
+function assertValidBatch(fx) {
+  const data = fx.packed();
+  assert.equal(data.length, fx.count * STRIDE);
+  for (let i = 0; i < data.length; i += STRIDE) {
+    for (let k = 0; k < STRIDE; k++) assert.ok(Number.isFinite(data[i + k]), `non-finite at ${i + k}`);
+    assert.ok(data[i + 6] >= 0 && data[i + 6] <= 1, 'depth out of range');
+    assert.ok(data[i + 7] >= 0 && data[i + 7] <= 1, 'inner out of range');
+    for (let k = 8; k < 12; k++) assert.ok(data[i + k] >= 0 && data[i + k] <= 1, `rgba out of range at ${i + k}`);
+  }
+}
+
+test('visitor accents emit ordered GPU effect primitives without Canvas2D across all gestures', () => {
+  const fx = new VoxletEffects(1000, 1000);
+  const run = (d, t = 0.5, touch = Infinity) => {
+    accents(fx, { clip: 'idle', time: 0, phase: 0, carrying: false, ...d }, landmarks, t, touch);
+    assertValidBatch(fx);
+    return fx.count;
+  };
+
+  // Idle: contact shadow + lamp radial glow.
+  assert.equal(run({ clip: 'idle' }), 2);
+  // Batch clears cleanly between frames.
+  assert.equal(run({ clip: 'idle' }), 2);
+  // Blow phase past extinction hides lamp glow, leaving only shadow.
+  assert.equal(run({ clip: 'blow', phase: 0.9 }), 1);
+
+  // Air (hover / fly / carrying): shadow + lamp + 6 floating stars (3 primitives each).
+  const airCount = run({ clip: 'hover' }, 0.3);
+  assert.ok(airCount >= 2 + 1);
+  assert.ok(run({ clip: 'fly' }, 0.3) >= 2 + 1);
+  assert.ok(run({ clip: 'idle', carrying: true }, 0.3) >= 2 + 1);
+
+  // Sleep dream stars appear only past 3600 ms.
+  assert.equal(run({ clip: 'sleep', time: 1000 }), 2);
+  assert.ok(run({ clip: 'sleep', time: 5000 }, 0.5) > 2);
+
+  // Perch / swing add the 64-segment ledge highlight beam.
+  assert.equal(run({ clip: 'perch' }), 2 + 64);
+  assert.equal(run({ clip: 'swing' }), 2 + 64);
+
+  // Read notebook handles both positive and negative flipping-page widths safely.
+  const readPos = run({ clip: 'read', phase: 0.5, time: 0 }); // cos(0) = 1
+  const readNeg = run({ clip: 'read', phase: 0.5, time: Math.PI / 0.004 }); // cos(pi) = -1
+  const readZero = run({ clip: 'read', phase: 0.5, time: Math.PI / 2 / 0.004 }); // cos(pi/2) = 0
+  assert.equal(readPos, readNeg);
+  assert.equal(readPos, readZero + 1);
+
+  // Reach adds one star beside the hand; touch arc star appears only for 0 <= touch < 1.1.
+  assert.equal(run({ clip: 'reach' }, 0.2), 2 + 3);
+  assert.equal(fx.packed()[3 * STRIDE + 12], 7, 'solid four-point star between the two soft halos');
+  assert.equal(run({ clip: 'idle' }, 0.2, 0.5), 2 + 3);
+  assert.equal(run({ clip: 'idle' }, 0.2, 1.1), 2);
+  assert.equal(run({ clip: 'idle' }, 0.2, -0.1), 2);
+
+  // Celebrate / spin / jump emit 17 bursting stars mid-phase.
+  for (const clip of ['celebrate', 'spin', 'jump']) {
+    assert.equal(run({ clip, phase: 0.1 }), 2);
+    assert.ok(run({ clip, phase: 0.6 }) > 2 + 17);
   }
 });
 

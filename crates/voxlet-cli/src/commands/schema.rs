@@ -4,6 +4,7 @@
 //! resources so unfamiliar AI agents never have to guess JSON recipe shapes or enum tags.
 
 pub(crate) mod authoring;
+mod effects;
 mod planes;
 pub(crate) use authoring::{edit_schema, query_schema};
 use serde_json::{json, Value};
@@ -56,6 +57,13 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
         used_by: "voxlet render-video <scene.vxc> --storyboard <sb.json> --out demo.mp4 | MCP voxlet_render_video",
         schema: storyboard_schema,
         example: storyboard_example,
+    },
+    SchemaDoc {
+        kind: "effects",
+        summary: "Independent JSON array of EffectCommand objects shared with FFI, video replay, and GPU-free binding checks",
+        used_by: "voxlet effects <fx.json> --scene scene.vxc | voxlet render-video --effects <fx.json> | MCP voxlet_effects / voxlet_render_video",
+        schema: effects_schema,
+        example: effects_example,
     },
     SchemaDoc {
         kind: "host-packet",
@@ -702,6 +710,15 @@ fn host_packet_example() -> Value {
     ])
 }
 
+fn effects_schema() -> Value {
+    effects::schema()
+}
+
+fn effects_example() -> Value {
+    serde_json::to_value(crate::commands::effects::example_commands(None))
+        .expect("serialize effects example")
+}
+
 fn batch_manifest_schema() -> Value {
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -754,6 +771,9 @@ mod tests {
             serde_json::from_value(entity_example()).expect("entity example valid");
         let _: StoryboardSequence =
             serde_json::from_value(storyboard_example()).expect("storyboard example valid");
+        let fx: Vec<voxlet_gpu::EffectCommand> =
+            serde_json::from_value(effects_example()).expect("effects example valid");
+        assert!(!fx.is_empty());
         let packets: Vec<HostPacket> =
             serde_json::from_value(host_packet_example()).expect("host-packet examples valid");
         assert!(packets.len() >= 5);

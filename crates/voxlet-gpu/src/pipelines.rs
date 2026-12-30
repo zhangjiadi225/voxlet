@@ -44,6 +44,14 @@ pub(super) const VIEW_EFFECTS_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/view_effects.wgsl"),
 );
 
+pub(super) const ACTOR_PREPARE_WGSL_SOURCE: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("shaders/grid.wgsl"),
+    "\n",
+    include_str!("shaders/actor_prepare.wgsl"),
+);
+
 pub(super) const ACTOR_PARTICLES_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
@@ -281,7 +289,7 @@ pub(crate) fn create_voxlet_pipelines(
         entries: &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -289,8 +297,14 @@ pub(crate) fn create_voxlet_pipelines(
                 },
                 count: None,
             },
-            storage_ro(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            storage_ro(2, wgpu::ShaderStages::VERTEX_FRAGMENT),
+            storage_ro(
+                1,
+                wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
+            ),
+            storage_ro(
+                2,
+                wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
+            ),
             storage_ro(3, wgpu::ShaderStages::FRAGMENT),
         ],
     });

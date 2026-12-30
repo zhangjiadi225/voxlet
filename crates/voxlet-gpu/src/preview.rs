@@ -92,6 +92,7 @@ impl VoxletGpuRenderer {
         let last_render = self.last_render;
         let lods = self.surfel_state.view_lods.clone();
         let effects = self.view_effects.take();
+        let submitted_post = mem::take(&mut self.submitted_post);
         self.view_effects = effects.as_ref().map(ViewEffects::for_preview);
         // Sampling can expire a clip and append to a trail. Run those writes
         // against a copy, leaving queued commands and trail positions untouched.
@@ -104,6 +105,7 @@ impl VoxletGpuRenderer {
 
         self.timeline = timeline;
         self.view_effects = effects;
+        self.submitted_post = submitted_post;
         self.surfel_state.view_lods = lods;
         self.submitted_layers = layers;
         self.last_render = last_render;

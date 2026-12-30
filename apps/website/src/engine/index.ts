@@ -5,7 +5,7 @@ import {
   type VoxletHostPacket,
 } from '@voxlet/web/runtime';
 import { frameSkipped, sceneFile } from '../story/assets';
-import { arrival, direction, ease, seedAt, sideActor, type Frame } from '../story/shots';
+import { arrival, direction, ease, seedAt, sideActor, sillClip, type Frame } from '../story/shots';
 import { pixelX, prepareScene, walkX } from './source';
 import { lanternGlow } from '../dragon/light';
 import { flightJoint } from '../dragon/study/tracks';
@@ -72,6 +72,7 @@ export async function mount(canvas: HTMLCanvasElement, editing: boolean) {
   }
 
   let lastShot = -1;
+  let visibleHeight = 1;
   let moved=false,pitched=false;
   function perform(f: Frame) {
     const flight=f.flight;
@@ -146,8 +147,14 @@ export async function mount(canvas: HTMLCanvasElement, editing: boolean) {
       }
       if (lastShot !== f.shot) {
         sendEffectCommand(engine, { op: 'clear' });
+        visibleHeight = 1;
         if(lastShot<0)send({cmd:'setSurfelStyle',outline:false,lod_bias:1,use_compute_skin:true});
         lastShot = f.shot;
+      }
+      const bottom = sillClip(f);
+      if (bottom !== visibleHeight) {
+        sendEffectCommand(engine, { op: 'grade', grade: bottom === 1 ? null : { crop: [0, 0, 1, bottom] } });
+        visibleHeight = bottom;
       }
       send(camera(f));
       perform(f);

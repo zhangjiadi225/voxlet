@@ -9,7 +9,7 @@ struct Vertex {
     @location(1) @interpolate(flat) tile: vec4u,
 }
 @group(0) @binding(0) var<storage, read> quads: array<Quad>;
-@group(0) @binding(1) var<storage, read> pool: array<u32>;
+@group(0) @binding(1) var<storage, read> s_voxel_pool: array<u32>;
 
 @vertex fn quad(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Vertex {
     let q = quads[i];
@@ -27,7 +27,7 @@ fn premul(c: vec4f) -> vec4f {
 
 fn texel(tile: vec4u, xy: vec2i) -> vec4f {
     if any(xy < vec2i(0)) || any(xy >= vec2i(tile.yz)) { return vec4f(0); }
-    return premul(unpack4x8unorm(pool[tile.x + u32(xy.y)*tile.y + u32(xy.x)]));
+    return premul(grid_rgba(tile.x, u32(xy.y)*tile.y + u32(xy.x)));
 }
 
 fn sample_tile(tile: vec4u, pixel: vec2f) -> vec4f {

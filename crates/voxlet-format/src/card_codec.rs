@@ -283,7 +283,13 @@ impl IndexedDeltaAccessor {
     }
 }
 
-impl IndexedDeltaFrames<'_> {
+impl<'a> IndexedDeltaFrames<'a> {
+    /// Hand the cursor's plane to a borrowed particle frame.
+    pub(crate) fn into_indices(mut self, frame_idx: usize) -> Option<&'a [u8]> {
+        self.decode_indices(frame_idx)?;
+        Some(&self.state.cur_indices)
+    }
+
     /// Adjacent reads require at most one XOR. Seeks start at the nearest preceding
     /// checkpoint unless the cursor is already closer.
     pub fn decode_indices(&mut self, frame_idx: usize) -> Option<&[u8]> {

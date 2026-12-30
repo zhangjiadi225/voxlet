@@ -100,11 +100,15 @@ pnpm --filter @voxlet/studio run deploy:pages
 
 ## 3. Embed in React Native / Web / Native Apps
 
-- **React Native / Expo**: `pnpm add @voxlet/react-native` (downloads the pinned platform library at build time) → `<VoxletView bundleUri="..." reloadKey={version} pixelUpscale={2} packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} transparent fallback={<Image source={{ uri: posterUri }} />} />` PLUS on-device generation APIs (`craftPixelToVxc`, `convertImageToVxc`, `convertMeshToVxc`, `inspectVxcBundle`, `validateVxcBundle`, `isVoxletNativeAvailable`) with optional CPU transparent `poster.png` export for list items that do not need a live renderer.
-- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (includes `voxlet_ffi_bg.wasm` for playback) → `<VoxletStage bundleUrl="/scene.vxc" packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'idle' }} pixelUpscale={2} transparent fallback={<img src="/poster.png" />} />` (supports declarative `packet`/`packets`, imperative `ref.sendPacket`/`sendPackets` with automatic pre-ready queuing, and automatic HTML Unicode/CJK speech bubbles).
+- **React Native / Expo**: `pnpm add @voxlet/react-native` (downloads the pinned platform library at build time) → `<VoxletView bundleUri="..." reloadKey={version} pixelUpscale={2} packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} transparent />` PLUS on-device generation APIs (`craftPixelToVxc`, `convertImageToVxc`, `convertMeshToVxc`, `inspectVxcBundle`, `validateVxcBundle`, `isVoxletNativeAvailable`) with optional CPU transparent `poster.png` export for list items that do not need a live renderer.
+- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (includes `voxlet_ffi_bg.wasm` for playback) → `<VoxletStage bundleUrl="/scene.vxc" packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'idle' }} pixelUpscale={2} transparent />` (supports declarative `packet`/`packets`, imperative `ref.sendPacket`/`sendPackets` with automatic pre-ready queuing, and automatic HTML Unicode/CJK speech bubbles).
 - **CLI (no Rust needed)**: `npx @voxlet/cli --help` (caches one matching platform binary on first use).
 
 See [Host integration](../../docs/INTEGRATION.md) for `VoxletHostPacket` commands including `setBonePreview` for temporary joint rotation, native `VoxletMediaPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
+
+### Native effects and editable particles
+
+Read [effect tracks](../../docs/EFFECTS.md) for actor presets, model and joint attachments, force fields, light samples and weather. Use `voxlet schema effects --schema` or `voxlet://schemas/effects` to discover the JSON shape. Run `voxlet effects fx.json --scene scene.vxc --json` or call `voxlet_effects` against the intended cast before replay. Use `render-video --effects` for clips and `render-video --performance` for exact recorded control frames. For single grid edits inspect the particle first, guard its expected value and write a fresh scene with `build --grid-edits`. Keep source images and exported previews out of the shipped scene.
 
 ### Real-time actors and scoped control
 

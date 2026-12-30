@@ -1,6 +1,6 @@
 import type { VoxletPixelGridRecipe } from '@voxlet/web';
 import type { Character } from '../world/schema.ts';
-import { light, shade, type Brush } from './pixels.ts';
+import { light, rect, shade, type Brush } from './pixels.ts';
 
 export const poses = [
   'idle',
@@ -217,15 +217,23 @@ export function drawResident(
 ) {
   const clip = recipe.clips![poses.indexOf(pose)];
   const rows = recipe.frames[clip.start_frame + (Math.floor((ms * clip.fps!) / 1000) % framesPerPose)];
-  c.save();
-  c.translate(Math.round(x), Math.round(y));
-  c.scale(left ? -scale : scale, scale);
-  rows.forEach((row, j) => {
-    for (let i = 0; i < row.length; i++) {
-      if (row[i] === '.') continue;
-      c.fillStyle = recipe.palette[row[i]];
-      c.fillRect(i - 20, j - 37, 1, 1);
+  const ox = Math.round(x);
+  const oy = Math.round(y);
+  for (let j = 0; j < rows.length; j++) {
+    const row = rows[j];
+    const py = oy + (j - 37) * scale;
+    let i = 0;
+    while (i < row.length) {
+      const ink = row[i];
+      if (ink === '.') {
+        i++;
+        continue;
+      }
+      let end = i + 1;
+      while (end < row.length && row[end] === ink) end++;
+      const px = left ? ox - (end - 20) * scale : ox + (i - 20) * scale;
+      rect(c, px, py, (end - i) * scale, scale, recipe.palette[ink]);
+      i = end;
     }
-  });
-  c.restore();
+  }
 }

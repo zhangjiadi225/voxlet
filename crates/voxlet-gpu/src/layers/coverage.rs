@@ -61,7 +61,8 @@ impl<'a> Projection<'a> {
             x: row(self.right),
             y: row(self.up),
             tile: [
-                *card.frame_offsets.first()?,
+                *card.frame_offsets.first()?
+                    | (card.palette_word_offset & crate::upload::grid::SPARSE),
                 card.width,
                 card.height,
                 u32::from(draw.sampling == LayerSampling::Linear),
@@ -203,33 +204,42 @@ impl Control {
 }
 
 impl Quad {
-    /// Equivalent to paint() in layers.wgsl, in byte alpha units. The
-    /// bilinear footprint extends outside the tile onto a transparent border.
-    pub(super) fn alpha(&self, rgba: &[u8], p: Vec2) -> f32 {
+    pub(super) fn taps(&self, p: Vec2, mut emit: impl FnMut([u32; 2], f32)) {
         let [_, width, height, linear] = self.tile;
         if !p.is_finite()
             || p.min_element() <= -0.5
             || p.x >= width as f32 + 0.5
             || p.y >= height as f32 + 0.5
         {
-            return 0.;
+            return;
         }
-        let texel = |x: i32, y: i32| {
-            if x < 0 || y < 0 || x as u32 >= width || y as u32 >= height {
-                return 0.;
+        let mut tap = |x: i32, y: i32, weight| {
+            if x >= 0 && y >= 0 && (x as u32) < width && (y as u32) < height {
+                emit([x as u32, y as u32], weight);
             }
-            let i = y as usize * width as usize + x as usize;
-            rgba.get(i * 4 + 3).copied().unwrap_or_default() as f32
         };
         let uv = p - 0.5;
         if linear & 1 == 0 || (uv - uv.round()).abs().max_element() < 0.001 {
             let xy = p.floor().as_ivec2();
-            return texel(xy.x, xy.y);
+            tap(xy.x, xy.y, 1.);
+        } else {
+            let base = uv.floor();
+            let a = base.as_ivec2();
+            let f = uv - base;
+            tap(a.x, a.y, (1. - f.x) * (1. - f.y));
+            tap(a.x + 1, a.y, f.x * (1. - f.y));
+            tap(a.x, a.y + 1, (1. - f.x) * f.y);
+            tap(a.x + 1, a.y + 1, f.x * f.y);
         }
-        let base = uv.floor();
-        let a = base.as_ivec2();
-        let f = uv - base;
-        let row = |y| texel(a.x, y) * (1. - f.x) + texel(a.x + 1, y) * f.x;
-        row(a.y) * (1. - f.y) + row(a.y + 1) * f.y
+    }
+
+    /// Equivalent to paint() in layers.wgsl, in byte alpha units.
+    pub(super) fn alpha(&self, rgba: &[u8], p: Vec2) -> f32 {
+        let mut alpha = 0.;
+        self.taps(p, |[x, y], weight| {
+            let i = y as usize * self.tile[1] as usize + x as usize;
+            alpha += f32::from(rgba.get(i * 4 + 3).copied().unwrap_or_default()) * weight;
+        });
+        alpha
     }
 }

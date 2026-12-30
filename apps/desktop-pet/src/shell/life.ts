@@ -30,7 +30,7 @@ export function useWindow(root: RefObject<HTMLElement | null>) {
         return [r.left / innerWidth, r.top / innerHeight, r.right / innerWidth, r.bottom / innerHeight];
       });
       const key = JSON.stringify(regions);
-      if (regions.length && key !== sent) {
+      if (key !== sent) {
         sent = key;
         void invoke('set_pet_hit_regions', { regions });
       }

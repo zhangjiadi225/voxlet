@@ -5,7 +5,7 @@ import {
   type VoxletStageHandle,
 } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
-import { dusk } from '../../registries/featured/lake';
+import { LakeBackdrop } from './LakeBackdrop';
 import type { FeaturedPresentation } from '../../registries/featured/presentation';
 import {
   BORDER,
@@ -220,10 +220,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             : { background: presentation?.background ?? (nightBlend >= 0.5 ? NIGHT_STAGE_BG : DAY_STAGE_BG) }),
         }}
       >
-        {!waitingForStage && !transparentBg && cub && <div aria-hidden="true" style={{
-          position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 1 - nightBlend,
-          background: dusk,
-        }} />}
+        {!transparentBg && cub && (
+          <LakeBackdrop nightBlend={nightBlend} hidden={waitingForStage} onError={onError} />
+        )}
         {!waitingForStage && !transparentBg && presentation?.stars && <div aria-hidden="true" style={{
           position: 'absolute', inset: 0, pointerEvents: 'none', backgroundImage: STAR_FIELD,
           maskImage: 'linear-gradient(#0004, black 32%, #000a 68%, transparent)',

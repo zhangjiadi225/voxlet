@@ -3,6 +3,12 @@
 const EFFECT_BOX = 1.0;
 const EFFECT_SEGMENT = 2.0;
 const EFFECT_SHADOW = 3.0;
+const EFFECT_GLOW = 4.0;
+const EFFECT_GLINT = 5.0;
+const EFFECT_CONE = 6.0;
+const EFFECT_STAR = 7.0;
+const EFFECT_RING = 8.0;
+const SCREEN_TAG = 16.0;
 struct EffectVertex {
     @builtin(position) position: vec4<f32>,
     @location(0) local: vec2<f32>,
@@ -27,7 +33,14 @@ fn vertex(@builtin(vertex_index) i: u32,
         vec2(-1.,-1.), vec2(1.,-1.), vec2(-1.,1.),
         vec2(-1.,1.), vec2(1.,-1.), vec2(1.,1.)
     );
-    let q = corners[i];
+    var q = corners[i];
+    // Include the boundary pixels of a hairline even if neither centre hits
+    // the line. The fragment then integrates its actual subpixel coverage.
+    if (style.x >= SCREEN_TAG) {
+        let axes = vec2f(length(center_axis.zw * u_cam.viewport_time.xy),
+                         length(cross_depth.xy * u_cam.viewport_time.xy));
+        q *= 1. + .5 / max(axes, vec2f(0.00001));
+    }
     let xy = center_axis.xy + center_axis.zw * q.x + cross_depth.xy * q.y;
     var out: EffectVertex;
     if (style.x == EFFECT_SHADOW) {
@@ -55,20 +68,65 @@ fn vertex(@builtin(vertex_index) i: u32,
 @fragment
 fn fragment(in: EffectVertex) -> EffectFragment {
     let q = in.local;
-    let radial = select(length(q), max(abs(q.x), abs(q.y)), in.style.x == EFFECT_BOX);
-    let r = select(radial, abs(q.y), in.style.x == EFFECT_SEGMENT);
-    if (r > 1. || r < in.inner) { discard; }
-    if (in.style.x != EFFECT_SEGMENT && in.style.w < 6.28318) {
+    let screen = in.style.x >= SCREEN_TAG;
+    let code = u32(in.style.x);
+    let kind = f32(code & 15u);
+    let pixel = max(fwidth(q), vec2f(.00001));
+    let radius = length(q);
+    let dr = max(fwidth(radius), .00001);
+    let radial = select(radius, max(abs(q.x), abs(q.y)), kind == EFFECT_BOX);
+    let r = select(radial, abs(q.y), kind == EFFECT_SEGMENT);
+    // Derivatives must run in uniform control flow, even when the primitive
+    // kind is flat across one triangle. Adjacent primitives can differ.
+    let star = max(abs(q.x),abs(q.y)) + 3.04061 * min(abs(q.x),abs(q.y));
+    let starWidth = max(fwidth(star), .00001);
+    let inner = 1. - 2. * vec2f(in.inner, in.style.y);
+    let hole = length(q / max(vec2f(.00001), inner));
+    let holeWidth = max(fwidth(hole), .00001);
+    var alpha = in.color.a;
+    var rgb = in.color.rgb;
+    if (code >= 32u) {
+        let widths = vec3f(vec3u(code >> 5u, code >> 11u, code >> 17u) & vec3u(63u)) * .01;
+        let uv = in.position.xy / u_cam.viewport_time.xy;
+        let edge = saturate(vec3f(min(uv.x, 1.-uv.x), uv.y, 1.-uv.y) / max(widths,vec3f(.00001)));
+        alpha *= edge.x * edge.y * edge.z;
+    }
+    if (kind == EFFECT_STAR) {
+        alpha *= saturate((1.-star) / starWidth + .5);
+    } else if (kind == EFFECT_RING) {
+        // Normalize the two inner radii independently. The outer radii
+        // already include half a stroke. Tiny ripples have no interior.
+        let coverage = saturate((1.-hole) / holeWidth + .5);
+        alpha *= max(0., saturate((1.-r) / dr + .5) - select(0., coverage, all(inner > vec2f(0.))));
+    } else if (kind == EFFECT_GLOW) {
+        rgb = mix(vec3f(1.), rgb, min(1., r / .09));
+        alpha *= mix(1., .396, saturate((r - .09) / .26)) * saturate((1. - r) / .65);
+    } else if (kind == EFFECT_GLINT) {
+        let x = abs(q.x);
+        let u = 1. - sqrt(min(1., x));
+        let arc = u * u + .089 * (1. - u) * u;
+        rgb = mix(vec3f(1.), rgb, saturate((x - .04) / .24));
+        alpha *= saturate((1. - x) / .72) * saturate((arc - abs(q.y)) / pixel.y + .5);
+    } else if (kind == EFFECT_CONE) {
+        let u = saturate(.5 + .5 * q.x);
+        alpha *= (1. - u) * saturate((u - abs(q.y)) / pixel.y + .5);
+    } else if (screen && kind == EFFECT_BOX) {
+        let edges = saturate((1. - abs(q)) / pixel + .5) - saturate((-1. - abs(q)) / pixel + .5);
+        alpha *= edges.x * edges.y;
+    } else if (screen) {
+        let edge = saturate((1. - r) / dr + .5);
+        alpha *= edge - select(0., saturate((in.inner - r) / dr + .5), in.inner > 0.);
+    } else if (r > 1. || r < in.inner) { discard; }
+    if (kind != EFFECT_SEGMENT && in.style.w < 6.28318) {
         let theta = atan2(q.y, q.x) - in.style.z;
         if (fract(theta / 6.2831853) * 6.2831853 > in.style.w) { discard; }
     }
-    var alpha = in.color.a;
-    if (in.style.y > 0.) {
-        let d = (1. - r) / (1. - in.inner);
+    if (in.style.y > 0. && kind != EFFECT_RING) {
+        let d = max(0., 1. - r) / (1. - in.inner);
         alpha *= pow(max(d, 0.), in.style.y);
     }
     var out: EffectFragment;
-    out.color = vec4(in.color.rgb, alpha);
+    out.color = vec4(select(rgb, rgb * alpha, screen), alpha);
     out.depth = clamp(in.weighted_depth.x / in.weighted_depth.y, 0., 1.);
     return out;
 }

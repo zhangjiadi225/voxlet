@@ -1,4 +1,4 @@
-import type { VoxletEntitySource } from '@voxlet/web/runtime';
+import type { VoxletCompositor, VoxletEntitySource } from '@voxlet/web/runtime';
 import { entities, localScenery, original, sceneFile } from '../story/assets';
 import { flights } from '../journey/islands';
 import { catalog } from './catalog';
@@ -43,10 +43,9 @@ export class Landscape {
     this.status='引擎远景 · '+catalog.length+' 个独立资产';
   }
 
-  render(ctx:CanvasRenderingContext2D,progress:number){
-    const frame=this.renderer!.render(progress);
-    ctx.drawImage(frame,0,0);
-    return frame;
+  render(c: VoxletCompositor, texture: number, progress: number) {
+    const frame = this.renderer!.render(progress);
+    if (frame) c.upload(texture, frame);
   }
 
   close(){this.closed=true;this.renderer?.close();}

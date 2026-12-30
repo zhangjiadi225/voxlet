@@ -1,4 +1,5 @@
-import {canvas,local,origin,apply,type Cast,type Brush} from './parts';
+import type { VoxletCompositor } from '@voxlet/web/runtime';
+import {canvas,local,origin,apply,type Cast} from './parts';
 import {random} from '../journey/random';
 
 export function skyAssets(cast:Cast){
@@ -35,17 +36,25 @@ export function skyAssets(cast:Cast){
   }),[192,256]);
 }
 
-// Composite only at the corresponding depth, preserving the independent
-// landscape and rig targets. The texture and pivot come from the library.
-export function atmosphere(c:Brush,cast:Cast,id:string,x:number,y:number,w:number,h:number){
-  const part=cast.sources.get(id)!;
-  const tile=part.tiles[0];
-  const p=apply(local(origin,x,y,0,w/tile.width),cast.edits[id]);
-  if(p.hidden)return;
-  c.save();
-  c.translate(p.x,p.y);
-  c.rotate(p.angle*Math.PI/180);
-  c.scale(p.scale,p.scale*h*tile.width/(tile.height*w));
-  c.drawImage(tile,-part.pivot[0],-part.pivot[1]);
-  c.restore();
+// The moving landscape occupies slot 1. These static drawing slots retain
+// the original cels, even when the camera pans or the window changes size.
+const plates = { horizon: 2, night: 3, haze: 4, dawn: 5, shade: 6, stars: 7 };
+
+export function uploadSky(c: VoxletCompositor, cast: Cast) {
+  for (const [id, slot] of Object.entries(plates)) c.upload(slot, cast.sources.get(id)!.tiles[0]);
+}
+
+export function atmosphere(c: VoxletCompositor, cast: Cast, id: keyof typeof plates,
+  x: number, y: number, w: number, h: number, alpha = 1, blend: 'behind' | 'over' = 'over') {
+  const part = cast.sources.get(id)!;
+  const tile = part.tiles[0];
+  const p = apply(local(origin, x, y, 0, w / tile.width), cast.edits[id]);
+  if (p.hidden || alpha <= 0) return;
+  const angle = p.angle * Math.PI / 180;
+  const sx = p.scale, sy = sx * h * tile.width / (tile.height * w);
+  // Rotate the pivot offset as well as the rectangle.
+  const dx = part.pivot[0] * sx, dy = part.pivot[1] * sy;
+  const left = p.x - Math.cos(angle) * dx + Math.sin(angle) * dy;
+  const top = p.y - Math.sin(angle) * dx - Math.cos(angle) * dy;
+  c.quad(left, top, tile.width * sx, tile.height * sy, { texture: plates[id], angle, alpha, blend });
 }

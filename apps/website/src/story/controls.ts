@@ -7,7 +7,7 @@ export function byId<T extends HTMLElement = HTMLElement>(id: string) {
 }
 
 // A single gesture may start one leg. Keep its inertial tail out of the drawing.
-function bindGestures(transport: Transport) {
+function bindGestures(transport: Transport, signal: AbortSignal) {
   let previous = -Infinity, distance = 0;
   const blocked = (e: Event) => e.target instanceof Element && e.target.closest('dialog');
   window.addEventListener('wheel',e=>{
@@ -18,21 +18,21 @@ function bindGestures(transport: Transport) {
     if (Math.abs(distance) >= 36) return;
     distance += e.deltaMode ? Math.sign(e.deltaY) * 40 : e.deltaY;
     if (Math.abs(distance) >= 36) transport.step(Math.sign(distance));
-  },{passive:false});
+  },{passive:false,signal});
   let start:number|undefined;
   window.addEventListener('touchstart',e=>{
     start=e.touches.length===1&&!blocked(e)&&!(e.target instanceof Element&&e.target.closest('#maker'))?e.touches[0].clientY:undefined;
-  },{passive:true});
+  },{passive:true,signal});
   window.addEventListener('touchend',e=>{
     if(start===undefined)return;
     const dy=start-e.changedTouches[0].clientY;
     if(Math.abs(dy)>42)transport.step(Math.sign(dy));
     start=undefined;
-  });
+  }, {signal});
 }
 
-export function createControls(transport: Transport, replay: () => void, turn: () => void, wake:()=>void) {
-  bindGestures(transport);
+export function createControls(transport: Transport, replay: () => void, turn: () => void, wake:()=>void, signal: AbortSignal) {
+  bindGestures(transport, signal);
   const stage = byId('stage');
   const enter = byId('enter');
   const dialog = byId<HTMLDialogElement>('about');
@@ -112,7 +112,7 @@ export function createControls(transport: Transport, replay: () => void, turn: (
       e.preventDefault();
       transport.step(step);
     }
-  });
+  }, { signal });
 
   let idle = 0;
   const reveal = () => {
@@ -120,9 +120,9 @@ export function createControls(transport: Transport, replay: () => void, turn: (
     clearTimeout(idle);
     idle = window.setTimeout(() => document.body.classList.remove('awake'), 1600);
   };
-  window.addEventListener('pointermove', reveal, { passive: true });
-  window.addEventListener('pointerdown', reveal, { passive: true });
-  window.addEventListener('keydown', reveal);
+  window.addEventListener('pointermove', reveal, { passive: true, signal });
+  window.addEventListener('pointerdown', reveal, { passive: true, signal });
+  window.addEventListener('keydown', reveal, { signal });
   let current = -1;
   function display(f:Frame){
     const { position, view, shot } = f;
@@ -188,5 +188,5 @@ export function createControls(transport: Transport, replay: () => void, turn: (
     play.classList.toggle('playing', running);
     play.ariaLabel = running ? 'Pause story' : 'Play story';
   }
-  return { prepare, display, dialog, stage, close:()=>observer.disconnect() };
+  return { prepare, display, dialog, stage, close() { clearTimeout(idle); observer.disconnect(); } };
 }

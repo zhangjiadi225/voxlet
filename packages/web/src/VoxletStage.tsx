@@ -33,7 +33,7 @@ import { stepObserved, type VoxletComposeEffects } from './frame.js';
 import { createVoxletController } from './control.js';
 import { FrameCadence } from './frameCadence.js';
 import { StageSource } from './stageSource.js';
-import { sendEffectCommand } from './effects.js';
+import { sendEffectCommand, type VoxletEffects } from './effects.js';
 
 /** Scene data plus the mean interval between successful foreground render ticks.
  * Submitted surfels count instances. The memory estimate excludes browser/driver overhead. */
@@ -48,6 +48,8 @@ export interface VoxletStagePerformance {
 
 export interface VoxletStageHandle extends VoxletController {
   sendEffectCommand: (command: VoxletEffectCommand) => void;
+  /** One ordered instance batch for the next frame, in logical viewport coordinates. */
+  setViewEffects: (batch: VoxletEffects | null) => void;
   authorEntity: (request: VoxletAuthorRequest) => VoxletWebAuthoringOutput | null;
   sendPacket: (packet: VoxletHostPacket) => void;
   sendPackets: (packets: VoxletHostPacket[]) => void;
@@ -383,6 +385,12 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       act: (cursor, packets) => {
         const engine = loaded();
         return engine ? createVoxletController(engine).act(cursor, packets) : { ok: false, reason: 'noScene' };
+      },
+      setViewEffects: (batch) => {
+        const engine = loaded();
+        if (!engine) return;
+        if (batch) batch.submit(engine);
+        else engine.setViewEffects?.(new Float32Array(0));
       },
       sendEffectCommand: (command) => {
         const engine = loaded();

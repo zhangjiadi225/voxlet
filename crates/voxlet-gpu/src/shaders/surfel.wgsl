@@ -200,7 +200,25 @@ fn stage_rank(p: vec3<f32>, uv: vec2<f32>, pid: u32) -> f32 {
     }
 }
 
-fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
+// Sampling::point divides in f32 and rounds to the nearest source ID. Metal
+// may approximate division by a reciprocal, which can select a different
+// particle at a half-integer. Use the quotient only to locate that boundary.
+fn actor_skip(lane: u32, skipped: u32, lanes: u32) -> u32 {
+    let twice = f32(2u * lane + 1u) * f32(skipped);
+    let whole = u32(twice / (2.0 * f32(lanes)));
+    let boundary = whole * 2u + 1u;
+    // The CPU quotient rounds up to the boundary from half an f32 ULP
+    // below it. Scaling that tolerance by the divisor gives an integer test.
+    let tolerance = lanes >> (24u - firstLeadingBit(boundary));
+    // The products can exceed 32 bits. Their difference is bounded by a
+    // few lane counts (at most 65,536 each), so compare the low words.
+    let parts = modf(twice * (1.0 / 65536.0));
+    let low = (u32(parts.whole) << 16u) | u32(parts.fract * 65536.0);
+    let distance = bitcast<i32>(low - boundary * lanes + tolerance);
+    return whole + select(0u, 1u, distance >= 0);
+}
+
+fn eval_surfel_source(lane: u32, actor: bool) -> EvaluatedSurfel {
     // Match Sampling::point on the CPU. Point, skin and tangent data must
     // all refer to the original packed ID, including on the compute path.
     let count = u_surfel.sample_params.x;
@@ -209,8 +227,12 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
     var pid = lane;
     if (lane >= base && count < end) {
         let skipped = end - count;
-        let skip = (f32(lane - base) + 0.5) * f32(skipped) / f32(count - base);
-        pid = lane + min(u32(skip + 0.5), skipped);
+        if actor {
+            pid = lane + min(actor_skip(lane - base, skipped, count - base), skipped);
+        } else {
+            let skip = (f32(lane - base) + 0.5) * f32(skipped) / f32(count - base);
+            pid = lane + min(u32(skip + 0.5), skipped);
+        }
     }
     let w = s_surfel_points[pid];
     let qx = f32(w.x & 65535u) / 65535.0;
@@ -221,7 +243,11 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
     let bmin = u_surfel.bounds_min_rscale.xyz;
     let bmax = u_surfel.bounds_max_lodmul.xyz;
     var local_pos = mix(bmin, bmax, vec3<f32>(qx, qy, qz));
-    var base_radius = qr * u_surfel.bounds_min_rscale.w * u_surfel.bounds_max_lodmul.w;
+    // Actor samples use the unpack_point / sample_world order of operations:
+    // apply the LOD multiplier after differentiating the posed disc.
+    if actor { local_pos = bmin + vec3f(qx, qy, qz) * (bmax - bmin); }
+    let lod = select(u_surfel.bounds_max_lodmul.w, 1.0, actor);
+    var base_radius = qr * u_surfel.bounds_min_rscale.w * lod;
     let appearance = u_surfel.stage_appearance;
     var rank = 0.0;
     if (u_surfel.stage_mode.x != 0u) {
@@ -251,7 +277,7 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
             let t_idx = s_surfel_morph_data[rec];
             if (t_idx < w_count) {
                 let wt = clamp(s_surfel_morph_weights[w_base + t_idx], 0.0, 1.0);
-                if (wt > 0.0) {
+                if (wt > select(0.0, 1e-6, actor)) {
                     let dx = bitcast<f32>(s_surfel_morph_data[rec + 1u]);
                     let dy = bitcast<f32>(s_surfel_morph_data[rec + 2u]);
                     let dz = bitcast<f32>(s_surfel_morph_data[rec + 3u]);
@@ -261,11 +287,11 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
                     let dr = bitcast<f32>(s_surfel_morph_data[rec + 7u]);
                     local_pos += vec3<f32>(dx, dy, dz) * wt;
                     acc_n += vec3<f32>(dnx, dny, dnz) * wt;
-                    base_radius += dr * wt * u_surfel.bounds_max_lodmul.w;
+                    base_radius += dr * wt * lod;
                 }
             }
         }
-        base_radius = max(base_radius, 1e-4 * u_surfel.bounds_max_lodmul.w);
+        base_radius = max(base_radius, 1e-4 * lod);
         if (length(acc_n) > 1e-5) {
             local_norm = normalize(acc_n);
         }
@@ -382,6 +408,15 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
 
     let raw_len_u = length(tan_u);
     let raw_len_v = length(tan_v);
+    // Keep all lanes, including backfaces and zero-scale bones. The original
+    // projected bounds and source addresses define each particle trajectory.
+    if actor {
+        var particle: EvaluatedSurfel;
+        particle.world_pos = world_pos;
+        particle.radius = max(raw_len_u, raw_len_v) * u_surfel.bounds_max_lodmul.w;
+        particle.albedo = albedo;
+        return particle;
+    }
     if (raw_len_u < 1e-4 || raw_len_v < 1e-4) {
         // Scale-zero visibility-toggled bone (inactive expression swap or stowed prop): cull cleanly.
         var hidden: EvaluatedSurfel;
@@ -672,6 +707,19 @@ fn fs_surfel_ewa_accum(in: SurfelEwaAccumVsOut) -> SurfelEwaAccumOut {
     out.ewa_normal = vec4<f32>(in.world_normal * w, in.albedo_emissive.a * w);
     out.ewa_pbr = in.pbr_flags * w;
     return out;
+}
+
+fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
+    return eval_surfel_source(lane, false);
+}
+
+@compute @workgroup_size(128)
+fn cs_actor_surface(@builtin(global_invocation_id) gid: vec3u) {
+    if gid.x >= u_surfel.sample_params.x { return; }
+    let s = eval_surfel_source(gid.x, true);
+    let color = pack4x8unorm(vec4f(s.albedo, 1.));
+    s_pretransformed_out[u_surfel.sample_params.w + gid.x] = PretransformedSurfel(
+        vec4f(s.world_pos, s.radius * 1.45), vec4u(color, gid.x, 0u, 0u));
 }
 
 @compute @workgroup_size(128)

@@ -38,7 +38,7 @@ export const greetingTime=(ms:number)=>ms<offerAt?(ms-noticeAt)*gestureRate:beat
 export const sparkAt=offerAt+beats.light-beats.hold;
 export const crouch=hello+300, turnAt=hello+820, leap=hello+1300, contact=leap+640;
 export function sillClip(f:Frame){
-  return f.sill&&f.ms>=crouch&&f.ms<leap+40?'inset(0 0 '+Math.max(0,f.height-f.sill[1])+'px 0)':'';
+  return f.sill && f.ms >= crouch && f.ms < leap + 40 ? clamp(f.sill[1] / f.height) : 1;
 }
 export const stepMs=duration.run/2, contacts=Array.from({length:6},(_,i)=>contact+i*stepMs);
 export const departure=leap, release=leap+210, lastStep=contacts[contacts.length-1];

@@ -1,5 +1,5 @@
 //! Tool schemas returned by tools/list.
-use super::{entity, loop_tools, recipe, render, video};
+use super::{effects, entity, loop_tools, recipe, render, video};
 use serde_json::{json, Value};
 
 pub(super) fn tool_definitions() -> Vec<Value> {
@@ -257,6 +257,7 @@ pub(super) fn tool_definitions() -> Vec<Value> {
             "inputSchema": recipe::input_schema()
         }),
     ];
+    tools.push(effects::definition());
     tools.extend(entity::definitions());
     tools.extend(loop_tools::definitions());
     tools.extend(video::definitions());

@@ -142,7 +142,6 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
   const issue = !hasWebGPU() ? 'webgpu' : error ? { message: error } : null;
   const label = tr(...work.title);
   const tap = useRef<{ x: number; y: number; id: number; drag?: VoxletCamera } | undefined>(undefined);
-  const lights = useRef<HTMLCanvasElement>(null);
   const score = featureScore(work.id,work.spirit);
   const showing = player.showing && ready;
   const lunar = work.id === 'particle' && player.effects.effect === 'eclipse' && ready && !showing;
@@ -233,13 +232,12 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
           surfelSampling={presentation?.sampling}
           rawSurfelColor={presentation?.raw}
           className="pg-live" style={{ imageRendering: asset.category === '2d-sprite' && !asset.hasLiveLayers ? 'pixelated' : 'auto' }} />}
-        {showing && <canvas className="pg-lights" aria-hidden="true" ref={lights} />}
         {lunar && <EclipseLight player={player} />}
         {scene && !showing && ready && <Ambience key={player.take} player={player} id={work.id} />}
       </div>
       {!revealed && <StageNotice issue={issue} retry={retry} />}
     </div>
-    {showing && <PerformanceTrack work={work} player={player} lights={lights} end={end} />}
+    {showing && <PerformanceTrack work={work} player={player} end={end} />}
     {!showing && score && ready && <button className="pg-special" onClick={player.perform}
       title={tr('Play performance', '播放招牌演出')}><Sparkles />{tr(...score.name)}</button>}
     <div className="pg-caption">

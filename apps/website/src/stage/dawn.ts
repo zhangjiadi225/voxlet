@@ -1,62 +1,65 @@
-import { canvas } from './parts';
+import * as wasm from '#voxlet-engine';
+import { createVoxletCompositor } from '@voxlet/web/runtime';
+import { frameSkipped } from '../story/assets';
 import { clamp, ease, introMs, introFade, prologueMs, mix, screenPoint, type Frame, type Point } from '../story/shots';
 import { random } from '../journey/random';
-// The reveal samples the live harbor pass at the size of the mask.
-export function dawn(surface:HTMLCanvasElement){
-  const c=surface.getContext('2d')!;
-  const cols=186,rows=105;
-  const mask=canvas(cols,rows,()=>{});
-  const g=mask.getContext('2d')!;
-  const cells=g.createImageData(cols,rows);
-  const start=Float32Array.from({length:cols*rows},(_,i)=>{
+
+// Store the arrival time of each cell once. Draw the moving harbor through
+// the same grid, then advance the reveal directly on the compositor clock.
+export async function dawn(surface: HTMLCanvasElement) {
+  const c = await createVoxletCompositor(surface, wasm);
+  const cols = 186, rows = 105;
+  const reveal = 1, city = 2;
+  const rgba = new Uint8Array(cols * rows * 4);
+  for (let i = 0; i < cols * rows; i++) {
     const u=i%cols/cols,v=Math.floor(i/cols)/rows;
     const window=ease(.62,.73,u)*ease(.22,.41,v)*(1-ease(.66,.83,v));
     const skyline=.025+.44*Math.hypot((u-.54)*1.35,v-.4);
     const street=.22+.59*Math.hypot(u-.14,v-.81);
     const room=.64+.46*Math.hypot(u-.875,(v-.426)*.68);
-    return Math.min(.84,mix(mix(skyline,street,ease(.38,.68,v)),room,window)+random(i)*.075);
-  });
-  const small=canvas(cols,rows,()=>{});
-  function paint(f:Frame,ms:number,harbor?:HTMLCanvasElement){
+    const start=Math.min(.84,mix(mix(skyline,street,ease(.38,.68,v)),room,window)+random(i)*.075);
+    const threshold = Math.round(65535 * start);
+    rgba[4*i] = threshold >> 8;
+    rgba[4*i+1] = threshold & 255;
+    rgba[4*i+3] = 255;
+  }
+  try { c.upload(reveal, { width: cols, height: rows, rgba }); }
+  catch (error) { c.free(); throw error; }
+  let hasCity = false;
+  function paint(f: Frame, ms: number, harbor?: HTMLCanvasElement) {
     const {width:w,height:h,view:{x,y,scale:s}}=f;
     const t=clamp((ms-prologueMs)/(introMs-prologueMs));
     surface.hidden=t>=1||f.ms>=introFade;
     if(surface.hidden){
+      if (hasCity) { c.remove(city); hasCity = false; }
       if(surface.width>1)surface.width=surface.height=1;
       return;
     }
-    surface.style.opacity=String(1-ease(0,introFade,f.ms));
     if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}
-    const bg=c.createLinearGradient(0,0,0,h);
-    bg.addColorStop(0,'#020c22');bg.addColorStop(.76,'#061c42');bg.addColorStop(1,'#030f28');
-    c.fillStyle=bg;c.fillRect(0,0,w,h);
+    c.frame(w, h);
+    c.quad(0, 0, w, h, { color: 0x020c22, gradient: { axis: 'v', stop: .76, middle: 0x061c42, end: 0x030f28 } });
     if(t>0&&harbor){
-      small.getContext('2d')!.drawImage(harbor,0,0,cols,rows);
-      c.imageSmoothingEnabled=false;
-      c.globalAlpha=.38*ease(0,.48,t);
-      c.drawImage(small,0,0,w,h);
-      c.imageSmoothingEnabled=true;
+      c.upload(city, harbor);
+      hasCity = true;
+      c.quad(0, 0, w, h, { texture: city, pixelate: [cols, rows], alpha: .38 * ease(0,.48,t) });
     }
     const stars=Math.round(46+Math.min(100,w*h/13500));
     for(let i=0;i<stars;i++){
       const u=random(i*3+71),v=random(i*3+78),weight=random(i*3+146);
       if(u<.44&&v>.12&&v<.62)continue;
       const r=weight>.94?2.5:1.35;
-      c.fillStyle=i%6?'#cce9ff':'#fff4d1';
-      c.globalAlpha=(1-ease(.1,.71,t))*(.24+.5*weight+.13*Math.cos(i*27+ms/365));
-      c.fillRect(Math.round(u*w),Math.round(v*h),r,r);
+      c.quad(Math.round(u*w), Math.round(v*h), r, r, {
+        color: i%6 ? 0xcce9ff : 0xfff4d1,
+        alpha: (1-ease(.1,.71,t))*(.24+.5*weight+.13*Math.cos(i*27+ms/365)),
+      });
     }
-    c.globalAlpha=1;
-    if(!t)return;
-    for(let i=0;i<start.length;i++){
-      cells.data[i*4+3]=255*ease(start[i],start[i]+.16,t);
-    }
-    g.putImageData(cells,0,0);
-    c.globalCompositeOperation='destination-out';c.imageSmoothingEnabled=false;
-    c.drawImage(mask,x,y,1672*s,941*s);
-    c.globalCompositeOperation='source-over';
+    if (t) c.quad(x, y, 1672*s, 941*s, {
+      texture: reveal, nearest: true, blend: 'out', mask: { time: t, duration: .16, precision: 16 },
+    });
+    if (f.ms > 0) c.quad(0, 0, w, h, { blend: 'out', alpha: ease(0, introFade, f.ms) });
+    if (!c.draw()) throw frameSkipped;
   }
-  return {paint};
+  return { paint, close: () => c.free() };
 }
 
 function curve(a:Point,b:Point,c:Point,d:Point,t:number):Point{

@@ -8,6 +8,8 @@ import { trainAt, rail } from '../src/registries/featured/nightport.ts';
 import { morpho } from '../scripts/featured/morpho.mjs';
 import { enamel } from '../scripts/featured/nocturne.mjs';
 import { actorPhase, chamber, ECLIPSE_SECONDS, wingExposure } from '../src/features/playground/direction/eclipse/timing.ts';
+import { createEclipse } from '../src/features/playground/direction/eclipse/index.ts';
+import { eclipseField, eclipseFrame } from '../src/features/playground/direction/eclipse/field.ts';
 
 const read = (work, file = 'entity') => JSON.parse(readFileSync(
   new URL('../../../examples/styles/' + work + '/' + file + '.json', import.meta.url)));
@@ -59,6 +61,32 @@ test('the eclipse can be sampled in either direction without advancing a simulat
   assert.deepEqual(chamber(3.6), rim);
 });
 
+test('immediate pause and seek reuse one intact wing sample for release and gather', () => {
+  const commands = [];
+  let valid = false;
+  const engine = {
+    getInspectionMeta: () => ({ actorId: 'wing' }),
+    stepDeterministic(dt) { assert.equal(dt, 0); valid = true; },
+    getActorPose(id) {
+      assert.equal(id, 'wing');
+      assert.ok(valid);
+      return { ok: true, samples: [{ world: [1, 2, 3] }] };
+    },
+    sendEffectCommand(cmd) { commands.push(cmd); },
+    sendPacket() {},
+  };
+  const view = { target: [0, 0, 0], yaw_rad: 0, pitch_rad: 0, ortho_height_voxels: 10 };
+  const active = createEclipse(engine, view, 'interactive');
+  valid = false;
+  for (const [time, kind] of [[6.48, 'gather'], [2.34, 'release'], [6.48, 'gather']]) {
+    active.draw(time);
+    assert.ok(commands.at(-1).sample.emitters.some(e => e.kind === kind));
+  }
+  assert.equal(commands.filter(c => c.op === 'lightField').length, 1);
+  assert.deepEqual(commands[0].field.anchors, [[.1, .3]]);
+  assert.deepEqual(commands[2], commands.at(-1));
+});
+
 test('the native wing release and return stay in time with the eclipse', () => {
   const phase = t => actorPhase(t / ECLIPSE_SECONDS);
   assert.equal(phase(0), 0);
@@ -68,10 +96,36 @@ test('the native wing release and return stay in time with the eclipse', () => {
   assert.equal(phase(3.6), 3.6 / ECLIPSE_SECONDS);
   assert.ok(phase(6.5) > .81);
   assert.equal(phase(ECLIPSE_SECONDS), 1);
-  assert.equal(wingExposure(0, true), wingExposure(ECLIPSE_SECONDS, true));
-  assert.ok(wingExposure(3.6, false) > wingExposure(3.6, true));
+  assert.equal(wingExposure(0), wingExposure(ECLIPSE_SECONDS));
+  assert.equal(wingExposure(3.6), .03);
   const frames = ECLIPSE_SECONDS * 60;
   for (let i = 1; i <= frames; i++) assert.ok(phase(i / 60) >= phase((i - 1) / 60));
+});
+
+test('native light samples retain the full release, orbital streams, flash and return on seek', () => {
+  const view = { target: [0, 0, 0], yaw_rad: .15, pitch_rad: 0, ortho_height_voxels: 10 };
+  const field = eclipseField(view, [{ world: [1, 2, 3] }]);
+  assert.deepEqual(field.anchors, [[.1, .3]]);
+  assert.equal(field.diffusion.length, 6);
+  const at = t => eclipseFrame(t, view, true);
+  const rim = at(.42 * 9);
+  assert.equal(rim.grade.feather, undefined);
+  assert.deepEqual(rim.grade.frameFeather, [.08, 0, .08, 0]);
+  const interactive = eclipseFrame(.42 * 9, view, true, 'interactive');
+  assert.deepEqual(interactive.grade.feather, [.07, .06, .07, .06]);
+  assert.equal(interactive.grade.frameFeather, undefined);
+  assert.deepEqual(interactive.sample, rim.sample);
+  assert.deepEqual(rim.sample.emitters.map(e => e.kind), ['stars', 'filaments', 'dust', 'rim']);
+  assert.equal(rim.sample.emitters[1].count * field.tracks.length, 139125);
+  assert.equal(rim.sample.flares.length, 2);
+  assert.equal(at(.59 * 9).sample.flares[0].rays.length, 6);
+  const release = at(2.2).sample.emitters[1];
+  assert.equal(release.kind, 'release');
+  assert.equal(release.count * release.samples, 1536);
+  const blast = at(.72 * 9).sample.emitters;
+  assert.deepEqual(blast.map(e => e.kind), ['stars', 'gather', 'shell', 'streaks', 'fan']);
+  assert.equal(blast[3].count * blast[3].samples, 87000);
+  assert.deepEqual(at(.42 * 9), rim);
 });
 
 test('each sampled wing particle has both poses, with independent loop and eclipse tracks', () => {

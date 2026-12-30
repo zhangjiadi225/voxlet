@@ -160,7 +160,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_render_video",
-            "description": "Deterministically render the active scene (or a path) to MP4, WebM, MOV, GIF, WebP, or PNG sequence via headless GPU, with optional storyboard events. Active scenes start with current stationary placement and authored patrol paths. Unfinished move targets, pose layers, action queues and markers are excluded.",
+            "description": "Deterministically render the active scene (or a path) to MP4, WebM, MOV, GIF, WebP, or PNG sequence via headless GPU, with optional storyboard events and EffectCommand arrays. Active scenes start with current stationary placement and authored patrol paths. Unfinished move targets, pose layers, action queues and markers are excluded.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -169,6 +169,8 @@ pub(super) fn definitions() -> Vec<Value> {
                     "storyboard_path": { "type": "string", "description": "Optional path to a StoryboardSequence JSON file." },
                     "clock": { "type": "string", "enum": ["legacy", "exact"], "default": "legacy", "description": "Use exact for integer samples and dispatch at each event timestamp before advancing the remaining interval." },
                     "storyboard": { "type": "object", "description": "Optional inline StoryboardSequence JSON object (see voxlet://schemas/storyboard)." },
+                    "effects_path": { "type": "string", "minLength": 1, "description": "Optional path to a JSON array file of EffectCommand objects (replayed from scene start)." },
+                    "effects": { "type": "array", "items": { "type": "object" }, "description": "Optional inline JSON array of EffectCommand objects (see voxlet://schemas/effects; omit effects_path with this option)." },
                     "fps": { "type": "integer", "minimum": 1, "maximum": 120 },
                     "duration_ms": { "type": "integer", "minimum": 16, "maximum": 120000 },
                     "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
@@ -710,6 +712,25 @@ fn call_render_video(session: &McpSession, args: &Value) -> Value {
         Some(p) if !p.trim().is_empty() => PathBuf::from(p),
         _ => return tool_error("missing required string argument 'out_path'"),
     };
+    let effects = match (args.get("effects"), args.get("effects_path")) {
+        (Some(_), Some(_)) => {
+            return tool_error("pass either 'effects' or 'effects_path', not both");
+        }
+        (Some(val), None) => match crate::commands::effects::parse_effects_value(val) {
+            Ok(cmds) => cmds,
+            Err(e) => return tool_error(e),
+        },
+        (None, Some(Value::String(p))) if !p.trim().is_empty() => {
+            match crate::commands::effects::load_effects_file(Path::new(p)) {
+                Ok(cmds) => cmds,
+                Err(e) => return tool_error(e),
+            }
+        }
+        (None, Some(_)) => {
+            return tool_error("effects_path must be a non-empty string path");
+        }
+        (None, None) => Vec::new(),
+    };
 
     let using_active_session = args.get("path").and_then(Value::as_str).is_none();
     let bundle = if let Some(path) = args.get("path").and_then(Value::as_str) {
@@ -833,6 +854,7 @@ fn call_render_video(session: &McpSession, args: &Value) -> Value {
         initial_camera,
         initial_night_blend,
         initial_packets,
+        effects,
     };
 
     match render_bundle_video(bundle, req) {
@@ -1016,6 +1038,47 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("clock"));
+        }
+    }
+
+    #[test]
+    fn render_video_rejects_invalid_or_conflicting_effects_before_gpu() {
+        use voxlet_format::{VoxletLimits, VoxletWorldBundle};
+        let dir = voxlet_compiler::media::storage::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let recipe = crate::commands::schema::lookup("pixel-grid").unwrap();
+        let grid = serde_json::from_value((recipe.example)()).unwrap();
+        let (bytes, _) = voxlet_compiler::craft_pixel_grid_to_vxc(&grid).unwrap();
+        let bundle = VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).unwrap();
+        let session = McpSession {
+            bundle: Some(bundle),
+            ..Default::default()
+        };
+        let out_dir = dir.path().join("frames");
+
+        for bad_args in [
+            json!({ "out_path": out_dir, "effects": [], "effects_path": "fx.json" }),
+            json!({ "out_path": out_dir, "effects": { "op": "clear" } }),
+            json!({ "out_path": out_dir, "effects_path": "" }),
+            json!({ "out_path": out_dir, "effects_path": 123 }),
+            json!({
+                "out_path": out_dir,
+                "effects": [{
+                    "op": "play",
+                    "id": "bad",
+                    "startMs": 0,
+                    "tracks": [{
+                        "durationMs": 200,
+                        "at": { "actor": "missing_actor" },
+                        "color": 0xff0000u32,
+                        "effect": { "kind": "glow", "radius": 8.0 }
+                    }]
+                }]
+            }),
+        ] {
+            let result = super::call_render_video(&session, &bad_args);
+            assert_eq!(result["isError"], true, "expected error for {bad_args}");
+            assert!(session.renderer.is_none());
+            assert!(!out_dir.exists());
         }
     }
 

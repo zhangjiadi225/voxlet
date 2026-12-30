@@ -1,53 +1,44 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Exhibit } from '../../../registries/featured';
 import { useI18n } from '../../../shared/i18n';
-import { prepareStage } from '../stage';
+import { openShow } from './show';
 import { IconButton, Transport } from '../controls';
 import type { Player } from '../usePerformance';
-import { featureScore, direct, scores } from './score';
-import { beginLights, resizeLights } from './light';
+import { featureScore, scores } from './score';
 import { createEclipse } from './eclipse';
-import { actorPhase } from './eclipse/timing';
 
 export { scores };
 
 // The interactive version follows the actual sampled motion phase. It has no
 // wall-clock animation of its own, so a held frame also freezes the trails.
 export function EclipseLight({ player }: { player: Player }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
   const progress = player.effects.progress;
-  const phase = useRef(progress);
   const { stage, camera } = player;
   const effect = useRef<ReturnType<typeof createEclipse> | undefined>(undefined);
   useLayoutEffect(() => {
     const engine = stage.current!;
     const meta = engine.getInspectionMeta();
     const view = meta?.cameraGoal ?? meta?.camera ?? camera.current!;
-    const active = createEclipse(canvas.current!, engine, camera.current!);
+    let active: ReturnType<typeof createEclipse>;
+    try { active = createEclipse(engine, camera.current!, 'interactive'); }
+    catch (error) { player.setError(String(error)); return; }
     effect.current = active;
-    const observer = new ResizeObserver(() => {
-      if (resizeLights(canvas.current!)) active.draw(phase.current * scores.particle.duration);
-    });
-    observer.observe(canvas.current!);
     return () => {
-      observer.disconnect();
       active.dispose();
       effect.current = undefined;
       if (engine.getCanvasElement()) engine.sendPacket({ cmd: 'setCamera', ...view });
     };
   }, [stage, camera]);
   useLayoutEffect(() => {
-    phase.current = progress;
-    resizeLights(canvas.current!);
-    effect.current?.draw(progress * scores.particle.duration);
+    try { effect.current?.draw(progress * scores.particle.duration); }
+    catch (error) { player.setError(String(error)); }
   }, [progress]);
-  return <canvas className="pg-lights" aria-hidden="true" ref={canvas} />;
+  return null;
 }
 
-export function PerformanceTrack({ work, player, lights, end }: {
-  work: Exhibit; player: Player;
-  lights: RefObject<HTMLCanvasElement | null>; end: (advance: boolean) => void;
+export function PerformanceTrack({ work, player, end }: {
+  work: Exhibit; player: Player; end: (advance: boolean) => void;
 }) {
   const { tr } = useI18n();
   const [paused, setPaused] = useState(false);
@@ -72,26 +63,21 @@ export function PerformanceTrack({ work, player, lights, end }: {
 
   useEffect(() => {
     const engine = player.stage.current!;
-    const canvas = lights.current!;
-    const c = work.id === 'particle' ? null : canvas.getContext('2d');
-    let eclipse: ReturnType<typeof createEclipse> | undefined;
+    const canvas = engine.getCanvasElement()!;
+    let show: ReturnType<typeof openShow> | undefined;
     let frame = 0;
     engine.setRenderLoopPaused(true);
     function run() {
       engine.loadVxcBytes(player.source!.bytes);
-      const stage = { player: engine, spirit:work.spirit, ...prepareStage(engine, work.id) };
-      engine.sendPacket({ cmd: 'setRenderStyle', transparent_bg: true, sprite_lighting: 0, dof_strength: 0, parallax_strength: 0 });
-      if (work.id === 'particle') {
-        engine.sendPacket({ cmd: 'seekActorTimeMs', actor_id: stage.actor, clip_id: 'lunar', time_ms: 0 });
-        engine.sendPacket({ cmd: 'setAgentParam', actor_id: stage.actor, name: 'pulse', value: 1 });
-        eclipse = createEclipse(canvas, engine, stage.camera);
-      }
+      const active = show = openShow(engine, work.id, work.spirit);
       setLoading(false);
-      let last = 0, time = -1;
+      let last = 0, time = -1, width = 0, height = 0;
       const animate = (now: number) => {
         const delta = last ? Math.min(80, now - last) : 0;
         last = now;
-        const resized = resizeLights(canvas);
+        const resized = width !== canvas.width || height !== canvas.height;
+        width = canvas.width;
+        height = canvas.height;
         if (time >= 0 && (isPaused.current || document.hidden) && !resized) {
           frame = requestAnimationFrame(animate);
           return;
@@ -100,22 +86,14 @@ export function PerformanceTrack({ work, player, lights, end }: {
         const next = Math.min(score.duration, Math.max(time, 0) + dt / 1000);
         if (canvas.height && canvas.width) {
           try {
-            if (eclipse) {
-              if (actorPhase(time / score.duration) < 1) {
-                engine.sendPacket({ cmd: 'setActorParticles', actor_id: stage.actor,
-                  motion: 'eclipse', progress: actorPhase(next / score.duration) });
-              }
-              eclipse.draw(next);
-            } else if (c) {
-              beginLights(c);
-              direct(work.id, stage, c, time, next);
-              c.restore();
-            }
+            const compose = active.sample(time, next, canvas.width, canvas.height);
+            const step = (next - Math.max(0, time)) * 1000;
+            if (compose) engine.stepObserved(step, compose);
+            else engine.stepDeterministic(step);
           } catch (error) {
             player.setError(String(error));
             return;
           }
-          engine.stepDeterministic(dt);
           time = next;
           if (clock.current) clock.current.value = time;
         }
@@ -127,10 +105,7 @@ export function PerformanceTrack({ work, player, lights, end }: {
     try { run(); } catch (error) { player.setError(String(error)); }
     return () => {
       cancelAnimationFrame(frame);
-      eclipse?.dispose();
-      canvas.closest<HTMLElement>('.pg-work')?.style.removeProperty('--storm');
-      const screen = engine.getCanvasElement();
-      if (screen) screen.style.filter = '';
+      show?.dispose();
       engine.setRenderLoopPaused(false);
     };
   }, [take]);

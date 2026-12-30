@@ -33,7 +33,9 @@ pub struct ActorParticleFrame {
 }
 
 impl ActorParticleFrame {
-    pub(crate) fn rebind(&mut self, actors: &[ActorPose]) -> bool {
+    /// Resolve the draw ranges in another view of the same roster revision.
+    /// Poses must be ordered by actor index. A missing actor has no visible cue.
+    pub fn rebind(&mut self, actors: &[ActorPose]) -> bool {
         // A view driver can add or remove draws before this actor.
         let Ok(i) = actors.binary_search_by_key(&self.actor_index, |a| a.actor_index) else {
             return false;
