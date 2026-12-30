@@ -72,7 +72,7 @@ npx voxlet inspect public/actor.vxc --summary --json
 
 ## 兼容性
 
-[已发布的 1.2.0](https://github.com/zhangjiadi225/voxlet/releases/tag/v1.2.0) 是兼容起点，可以运行上面的快速示例。当前源码正在准备 [1.3.0](CHANGELOG.md)，新增的 `voxlet --version`、`schema entity-source`、单角色粒子动画和 wgpu 31 尚未包含在 1.2.0 安装包中。
+[Voxlet 1.3.0](CHANGELOG.md) 新增[原生粒子特效](docs/EFFECTS.md)、演出回放、`voxlet --version` 和 `schema entity-source`，渲染器已升级到 wgpu 31。上面的快速示例也支持作为兼容起点的 [1.2.0](https://github.com/zhangjiadi225/voxlet/releases/tag/v1.2.0)。
 
 命令行工具、播放器和开发包按同一个项目版本选用。同一主版本内，新工具必须能打开已有源稿和 Studio 工程，新编译器必须能读取已有资产包，新播放器必须能直接加载已有场景。使用新能力的场景可能需要更新播放器。破坏兼容性的改动须升级主版本并提供[迁移路径](docs/ARCHITECTURE.md#兼容性约定)。
 

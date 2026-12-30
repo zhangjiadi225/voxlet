@@ -5,20 +5,21 @@ import { join, posix } from 'node:path';
 import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 import release from '../packages/distribution/release.cjs';
 
-// Compressed registry tarballs and uncompressed engine files from v1.1.0.
+// Byte ceilings for compressed installs and uncompressed engine files.
+// Keep the v1.1.0 ceilings where the v1.3.0 artifacts still fit.
 // Compare each complete install, including its launcher and on-demand download.
 const native = {
   '': { ios: 6515143, android: 6916898, bridge: 16350,
-    slices: [6049704, 6080296, 7200408, 9300328] },
+    slices: [7150000, 7200000, 8050000, 10400000] },
   '-player': { ios: 2926370, android: 3409901, bridge: 11751,
-    slices: [2783464, 2788648, 3488344, 4216248] },
+    slices: [3700000, 3700000, 4300000, 5200000] },
 };
 const cli = {
   'darwin-arm64': 10408601, 'darwin-x64': 11239650, 'linux-arm64': 11135931,
   'linux-x64': 11884399, 'win32-x64': 12149891,
 };
-const web = { protocol: 29530, web: 676662, 'web-full': 1967016, compiler: 1578279 };
-const wasm = { web: 2100714, 'web-full': 6720912, compiler: 5421027 };
+const web = { protocol: 31000, web: 810000, 'web-full': 2080000, compiler: 1578279 };
+const wasm = { web: 2650000, 'web-full': 7400000, compiler: 5650000 };
 
 function checkSize(label, size, limit) {
   if (!Number.isFinite(size) || !limit) throw new Error('Missing size or budget for ' + label);

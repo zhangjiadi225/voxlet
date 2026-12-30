@@ -101,11 +101,18 @@ test('budget includes the bridge and both Android architectures', () => {
   assert.throws(() => checkInstallSize('@voxlet/react-native', 16351, assets), /exceeds/);
 });
 
-test('smaller JavaScript cannot mask a larger combined WebAssembly engine', () => {
-  const file = { path: 'wasm/voxlet_ffi_bg.wasm', size: 6720912 };
-  checkInstallSize('@voxlet/web-full', 1900000, {}, [file]);
-  file.size++;
-  assert.throws(() => checkInstallSize('@voxlet/web-full', 1900000, {}, [file]), /wasm exceeds/);
+test('web installs and their WebAssembly modules have independent size limits', () => {
+  for (const [name, packed, size] of [
+    ['@voxlet/web', 810000, 2650000],
+    ['@voxlet/web-full', 2080000, 7400000],
+    ['@voxlet/compiler', 1578279, 5650000],
+  ]) {
+    const file = { path: 'wasm/voxlet_ffi_bg.wasm', size };
+    checkInstallSize(name, packed, {}, [file]);
+    assert.throws(() => checkInstallSize(name, packed + 1, {}, [file]), /exceeds/);
+    file.size++;
+    assert.throws(() => checkInstallSize(name, packed - 1, {}, [file]), /wasm exceeds/);
+  }
 });
 
 test('standalone skills retain local references and link to the matching repository version', () => {

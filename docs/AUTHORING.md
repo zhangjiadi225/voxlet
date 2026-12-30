@@ -4,7 +4,7 @@ An editable entity describes the parts of an object, how they move and how they 
 
 ## First run
 
-Use the [1.3.0 development build](../CHANGELOG.md) from this branch. With the released 1.2.0 CLI, run `voxlet schema entity-v5 --example` in place of `voxlet schema entity-source --example`. Check `voxlet schema --list` before using other new commands. The examples assume a POSIX shell at the repository root and a recent Node.js with `structuredClone`. No external service or model key is needed.
+Use [Voxlet 1.3.0](../CHANGELOG.md). With the released 1.2.0 CLI, run `voxlet schema entity-v5 --example` in place of `voxlet schema entity-source --example`. Check `voxlet schema --list` before using other new commands. The examples assume a POSIX shell at the repository root and a recent Node.js with `structuredClone`. No external service or model key is needed.
 
 ```sh
 cargo build -p voxlet-cli
