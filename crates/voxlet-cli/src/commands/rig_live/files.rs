@@ -42,23 +42,10 @@ pub(super) fn read_rig_file(path: &Path, max_bytes: u64) -> Result<Vec<u8>, Stri
 /// Refuses non-regular targets (such as symlinks or directories) and preserves any existing
 /// regular file on failure.
 pub(super) fn write_regular_file_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = dest
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| format!("output path '{}' has no parent directory", dest.display()))?;
-
+    let parent = parent_dir(dest)?;
     check_target_is_regular_or_absent(dest)?;
 
-    let (tmp_path, mut tmp_file) = create_sibling_temp_file(parent)?;
-    let write_res = tmp_file.write_all(bytes).and_then(|()| tmp_file.flush());
-    drop(tmp_file);
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(format!(
-            "failed writing temporary frame '{}': {err}",
-            tmp_path.display()
-        ));
-    }
+    let tmp_path = write_sibling_temp_file(parent, bytes)?;
 
     if let Err(err) = check_target_is_regular_or_absent(dest) {
         let _ = fs::remove_file(&tmp_path);
@@ -73,6 +60,44 @@ pub(super) fn write_regular_file_atomic(dest: &Path, bytes: &[u8]) -> Result<(),
         ));
     }
     Ok(())
+}
+
+/// Atomically creates a new file at `dest` via a sibling temporary file in the same directory.
+/// Refuses to overwrite any existing entry (regular file, case-insensitive alias, symlink,
+/// hard link, directory, or concurrent writer).
+pub(super) fn write_new_file_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = parent_dir(dest)?;
+    let tmp_path = write_sibling_temp_file(parent, bytes)?;
+
+    let link_res = fs::hard_link(&tmp_path, dest);
+    let _ = fs::remove_file(&tmp_path);
+    link_res.map_err(|err| {
+        if err.kind() == io::ErrorKind::AlreadyExists {
+            format!("refusing to overwrite existing path '{}'", dest.display())
+        } else {
+            format!("failed committing '{}': {err}", dest.display())
+        }
+    })
+}
+
+fn parent_dir(dest: &Path) -> Result<&Path, String> {
+    dest.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| format!("output path '{}' has no parent directory", dest.display()))
+}
+
+fn write_sibling_temp_file(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+    let (tmp_path, mut tmp_file) = create_sibling_temp_file(dir)?;
+    let write_res = tmp_file.write_all(bytes).and_then(|()| tmp_file.flush());
+    drop(tmp_file);
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!(
+            "failed writing temporary file '{}': {err}",
+            tmp_path.display()
+        ));
+    }
+    Ok(tmp_path)
 }
 
 fn check_target_is_regular_or_absent(dest: &Path) -> Result<(), String> {

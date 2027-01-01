@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod migration;
+
 /// Maximum number of snapshots retained in a [`History`] rolling window.
 const MAX_COMMITS: usize = 128;
 
@@ -385,5 +387,229 @@ mod tests {
             vec![color_layer(0, 0, [4, 4, 4]), color_layer(0, 0, [5, 5, 5])]
         )
         .is_err());
+    }
+
+    fn pixel_key(x: u32, y: u32) -> ParticleKey {
+        ParticleKey {
+            asset: TEST_ASSET.to_string(),
+            element: Element::Pixel { x, y },
+        }
+    }
+
+    fn rig_with(size: [u32; 2], parts: &[&str], owners: Vec<u16>) -> Rig {
+        let mut rig = test_rig();
+        rig.spec.size = size;
+        rig.spec.local = [0, 0, size[0], size[1]];
+        rig.spec.parts = parts.iter().map(|p| (*p).to_string()).collect();
+        rig.rgba = [80u8, 90, 100, 255].repeat((size[0] as usize) * (size[1] as usize));
+        rig.owners = owners;
+        rig
+    }
+
+    #[test]
+    fn migration_renumbering_anchor_and_history_slots() {
+        let old = rig_with([2, 2], &["", "body", "hair"], vec![1, 1, 2, 2]);
+        let body_l = color_layer(0, 0, [0, 200, 0]);
+        let hair_l = color_layer(0, 1, [200, 0, 0]);
+        let shape_l = Layer {
+            key: pixel_key(0, 1),
+            radius: 16.0,
+            color: None,
+            shape: Some(Shape {
+                offset: [2.0, 0.0],
+                ..Shape::default()
+            }),
+            motion: None,
+        };
+        let sel_body = pixel_key(1, 0);
+        let active = History {
+            base: None,
+            commits: vec![vec![body_l.clone(), shape_l]],
+            cursor: 1,
+        };
+        let renumbered = rig_with([2, 2], &["", "hair", "body"], vec![2, 2, 1, 1]);
+        assert!(active
+            .validate_migration(&old, &renumbered, Some(&sel_body))
+            .is_ok());
+        for owners in [[2, 1, 2, 2], [1, 1, 1, 2]] {
+            let moved = rig_with([2, 2], &["", "body", "hair"], owners.to_vec());
+            assert!(active.validate(&moved).is_ok());
+            assert!(active
+                .validate_migration(&old, &moved, Some(&sel_body))
+                .is_err());
+        }
+        let unowned = rig_with([2, 2], &["", "body", "hair"], vec![0, 1, 2, 2]);
+        assert!(active.validate_migration(&old, &unowned, None).is_err());
+        assert!(active.validate_migration(&unowned, &old, None).is_err());
+
+        let moved_hair = rig_with([2, 2], &["", "body", "hair"], vec![1, 1, 1, 2]);
+        let slot_cases = [
+            (History::new(), Some(pixel_key(0, 0)), true),
+            (History::new(), Some(pixel_key(0, 1)), false),
+            (
+                History {
+                    base: None,
+                    commits: vec![vec![hair_l.clone()]],
+                    cursor: 1,
+                },
+                None,
+                false,
+            ),
+            (
+                History {
+                    base: None,
+                    commits: vec![vec![hair_l.clone()], vec![body_l.clone()]],
+                    cursor: 2,
+                },
+                None,
+                false,
+            ),
+            (
+                History {
+                    base: None,
+                    commits: vec![vec![body_l.clone()], vec![hair_l.clone()]],
+                    cursor: 1,
+                },
+                None,
+                false,
+            ),
+            (
+                History {
+                    base: Some(vec![hair_l]),
+                    commits: vec![vec![body_l]],
+                    cursor: 1,
+                },
+                None,
+                false,
+            ),
+        ];
+        for (hist, sel, expect_ok) in slot_cases {
+            assert!(hist.validate(&old).is_ok());
+            assert!(hist.validate(&moved_hair).is_ok());
+            if let Some(ref k) = sel {
+                assert!(check_key(&moved_hair, k).is_ok());
+            }
+            assert_eq!(
+                hist.validate_migration(&old, &moved_hair, sel.as_ref())
+                    .is_ok(),
+                expect_ok
+            );
+        }
+    }
+
+    #[test]
+    fn migration_brush_boundary_and_part_scopes() {
+        let size = [26, 3];
+        let parts = &["", "body", "trim", "cloak"];
+        let idx = |x: u32, y: u32| (y as usize) * (size[0] as usize) + (x as usize);
+        let mut old_owners = vec![1u16; (size[0] as usize) * (size[1] as usize)];
+        old_owners[idx(0, 1)] = 2; // exact radius 12 left of (12, 1): dist^2 = 144
+        old_owners[idx(16, 2)] = 2; // inside radius 12 of (12, 1): dist^2 = 17 < 144
+        old_owners[idx(25, 1)] = 2; // outside radius 12 of (12, 1): dist^2 = 169 > 144
+        let old = rig_with(size, parts, old_owners.clone());
+        type OwnerEdit = ((u32, u32), u16);
+        let cases: &[(Scope, &[OwnerEdit], bool)] = &[
+            (Scope::Brush, &[((16, 2), 1)], false),
+            (Scope::Brush, &[((23, 1), 2)], false),
+            (
+                Scope::Brush,
+                &[((0, 1), 1), ((24, 1), 3), ((25, 1), 3)],
+                true,
+            ),
+            (Scope::Part, &[((24, 1), 3)], false),
+            (Scope::Part, &[((25, 1), 1)], false),
+            (Scope::Part, &[((25, 1), 3)], true),
+        ];
+        for &(scope, edits, expect_ok) in cases {
+            let mut layer = color_layer(12, 1, [220, 40, 60]);
+            layer.radius = 12.0;
+            layer.color.as_mut().unwrap().scope = scope;
+            let hist = History {
+                base: None,
+                commits: vec![vec![layer]],
+                cursor: 1,
+            };
+            let mut owners = old_owners.clone();
+            for &((x, y), owner) in edits {
+                owners[idx(x, y)] = owner;
+            }
+            let new_rig = rig_with(size, parts, owners);
+            assert!(hist.validate(&old).is_ok());
+            assert!(hist.validate(&new_rig).is_ok());
+            assert_eq!(
+                hist.validate_migration(&old, &new_rig, None).is_ok(),
+                expect_ok
+            );
+        }
+    }
+
+    #[test]
+    fn migration_rejects_driver_and_identity_layout_changes() {
+        let mut old = test_rig();
+        old.spec.channels = BTreeMap::from([
+            ("extra".to_string(), [0.0, 1.0]),
+            ("pose_x".to_string(), [-1.0, 1.0]),
+            ("spring_a".to_string(), [-1.0, 1.0]),
+            ("spring_b".to_string(), [-1.0, 1.0]),
+        ]);
+        old.spec.springs = [("spring_a", "$wind", 0u8), ("spring_b", "pose_x", 1u8)]
+            .into_iter()
+            .map(|(ch, src, order)| Spring {
+                channel: ch.to_string(),
+                omega: 8.0,
+                zeta: 0.4,
+                terms: vec![Term {
+                    source: src.to_string(),
+                    order,
+                    absolute: false,
+                    gain: 0.5,
+                }],
+            })
+            .collect();
+        let clone_rig = |src: &Rig| Rig {
+            spec: src.spec.clone(),
+            rgba: src.rgba.clone(),
+            owners: src.owners.clone(),
+            payload: src.payload.clone(),
+        };
+        let history = History::new();
+        assert!(history
+            .validate_migration(&old, &clone_rig(&old), None)
+            .is_ok());
+        let mutations: &[fn(&mut Rig)] = &[
+            |r| {
+                r.spec.channels.insert("added".to_string(), [-1.0, 1.0]);
+            },
+            |r| {
+                r.spec.channels.remove("extra");
+            },
+            |r| {
+                r.spec.channels.insert("extra".to_string(), [0.0, 0.5]);
+            },
+            |r| r.spec.springs.reverse(),
+            |r| {
+                r.spec.springs.pop();
+            },
+            |r| {
+                r.spec.springs[0].terms.push(Term {
+                    source: "extra".to_string(),
+                    order: 0,
+                    absolute: false,
+                    gain: 0.2,
+                });
+            },
+            |r| r.spec.asset = "f".repeat(64),
+            |r| {
+                r.spec.size = [3, 2];
+                r.spec.local = [0, 0, 3, 2];
+                r.rgba = [80u8, 90, 100, 255].repeat(6);
+                r.owners = vec![1; 6];
+            },
+        ];
+        for &mutate in mutations {
+            let mut candidate = clone_rig(&old);
+            mutate(&mut candidate);
+            assert!(history.validate_migration(&old, &candidate, None).is_err());
+        }
     }
 }

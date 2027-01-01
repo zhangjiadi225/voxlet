@@ -9,7 +9,7 @@ mod session;
 mod tests;
 
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -18,9 +18,16 @@ use voxlet_sim::particle_rig::Rig;
 /// Maximum allowed byte length of a single stdin NDJSON request line (excluding trailing `\n`).
 const MAX_REQUEST_LINE_BYTES: usize = 1024 * 1024;
 
+struct MigrateArgs {
+    old_asset_path: PathBuf,
+    source: String,
+    destination: String,
+}
+
 struct CliArgs {
     asset_path: PathBuf,
     out_dir: PathBuf,
+    migrate: Option<MigrateArgs>,
 }
 
 enum LineRead {
@@ -29,12 +36,36 @@ enum LineRead {
     TooLong,
 }
 
+fn load_rig(path: &Path) -> Result<(Arc<Rig>, String), String> {
+    let bytes = super::files::read_rig_file(path, super::files::MAX_RIG_FILE_BYTES)?;
+    let digest = format!("{:016x}", voxlet_format::fnv1a_64(&bytes));
+    let rig = Arc::new(Rig::decode(&bytes)?);
+    Ok((rig, digest))
+}
+
 /// Entry point for `voxlet rig-edit <asset.vxrig> --out <dir>`.
 pub(super) fn run(args: &[String]) -> Result<(), String> {
     let parsed = parse_args(args)?;
-    let bytes = super::files::read_rig_file(&parsed.asset_path, super::files::MAX_RIG_FILE_BYTES)?;
-    let digest = format!("{:016x}", voxlet_format::fnv1a_64(&bytes));
-    let rig = Arc::new(Rig::decode(&bytes)?);
+    if let Some(migrate) = parsed.migrate {
+        let old = load_rig(&migrate.old_asset_path)?;
+        let new = load_rig(&parsed.asset_path)?;
+        project::migrate(
+            &parsed.out_dir,
+            &migrate.source,
+            &migrate.destination,
+            old,
+            new,
+        )?;
+        let reply = json!({
+            "ok": true,
+            "name": migrate.destination,
+        });
+        let stdout = io::stdout();
+        let mut writer = stdout.lock();
+        return write_reply(&mut writer, &reply);
+    }
+
+    let (rig, digest) = load_rig(&parsed.asset_path)?;
     let mut session = session::Session::new(rig, parsed.out_dir, digest);
 
     let stdin = io::stdin();
@@ -81,14 +112,18 @@ fn run_loop<R: BufRead, W: Write>(
                 Err(err) => error_reply(format!("invalid utf-8 in request: {err}")),
             },
         };
-        let encoded =
-            serde_json::to_string(&reply).map_err(|e| format!("failed serializing reply: {e}"))?;
-        writeln!(writer, "{encoded}").map_err(|e| format!("failed writing stdout: {e}"))?;
-        writer
-            .flush()
-            .map_err(|e| format!("failed flushing stdout: {e}"))?;
+        write_reply(writer, &reply)?;
     }
     Ok(())
+}
+
+fn write_reply<W: Write>(writer: &mut W, reply: &Value) -> Result<(), String> {
+    let encoded =
+        serde_json::to_string(reply).map_err(|e| format!("failed serializing reply: {e}"))?;
+    writeln!(writer, "{encoded}").map_err(|e| format!("failed writing stdout: {e}"))?;
+    writer
+        .flush()
+        .map_err(|e| format!("failed flushing stdout: {e}"))
 }
 
 /// Reads a single newline-delimited line into `buf` without growing past `max_bytes`.
@@ -154,6 +189,7 @@ fn read_bounded_line<R: BufRead>(
 fn parse_args(args: &[String]) -> Result<CliArgs, String> {
     let mut asset_path: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
+    let mut migrate: Option<MigrateArgs> = None;
     let mut i = 0;
 
     while i < args.len() {
@@ -168,6 +204,25 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
                     return Err("empty directory after --out".into());
                 }
                 out_dir = Some(PathBuf::from(value));
+            }
+            "--migrate" => {
+                if migrate.is_some() {
+                    return Err("duplicate --migrate argument".into());
+                }
+                let Some([old_asset, source, destination]) = args.get(i + 1..i + 4) else {
+                    return Err(
+                        "missing <old.vxrig> <source.vxedit> <dest.vxedit> after --migrate".into(),
+                    );
+                };
+                if old_asset.is_empty() || source.is_empty() || destination.is_empty() {
+                    return Err("empty argument after --migrate".into());
+                }
+                migrate = Some(MigrateArgs {
+                    old_asset_path: PathBuf::from(old_asset),
+                    source: source.clone(),
+                    destination: destination.clone(),
+                });
+                i += 3;
             }
             flag if flag.starts_with('-') => {
                 return Err(format!("unknown flag '{flag}'"));
@@ -190,6 +245,7 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
     Ok(CliArgs {
         asset_path,
         out_dir,
+        migrate,
     })
 }
 

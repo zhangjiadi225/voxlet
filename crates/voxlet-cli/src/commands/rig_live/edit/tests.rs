@@ -1,5 +1,7 @@
 //! Protocol and session tests for `voxlet rig-edit` without GPU initialization.
 
+mod migration;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
