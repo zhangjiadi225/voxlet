@@ -52,12 +52,16 @@ pub(super) fn store(root: &Path, item: &impl Serialize) -> Result<String, String
     Ok(id)
 }
 
-pub(super) fn record<T: DeserializeOwned>(root: &Path, id: &str) -> Result<T, String> {
+pub(super) fn record_bytes(root: &Path, id: &str) -> Result<Vec<u8>, String> {
     let bytes = fs::read(record_path(root, id)?).map_err(|e| e.to_string())?;
     if format!("{:016x}", fnv1a_64(&bytes)) != id {
         return Err("changed revision record".into());
     }
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    Ok(bytes)
+}
+
+pub(super) fn record<T: DeserializeOwned>(root: &Path, id: &str) -> Result<T, String> {
+    serde_json::from_slice(&record_bytes(root, id)?).map_err(|e| e.to_string())
 }
 
 fn calibration_path(root: &Path, id: &str) -> Result<PathBuf, String> {

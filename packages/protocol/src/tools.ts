@@ -378,14 +378,18 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
           type: 'object',
           required: ['op'],
           properties: {
-            op: { type: 'string', enum: ['build', 'query', 'trial', 'repair', 'scene', 'regions', 'sprite_plan', 'split'] },
-            size: { type: 'array', items: { type: 'integer' }, description: 'Width and height for sprite_plan, regions or split.' },
-            entity_id: { type: 'string', description: 'Required for split.' },
+            op: { type: 'string', enum: ['build', 'query', 'trial', 'repair', 'scene', 'regions', 'sprite_plan', 'split', 'identity_import', 'shape_math'] },
+            task: {
+              type: 'object',
+              description: 'Use op shape_math and task {kind:"guide"} for geometry examples. Standalone tasks accept multiview, loft, project, warp or coordination with independent 2D sheets. For source-bound observations and proposed edits use op query with request {op:"shape_math", task, revision}.',
+            },
+            size: { type: 'array', items: { type: 'integer' }, description: 'Width and height for sprite_plan, regions, split or identity_import.' },
+            entity_id: { type: 'string', description: 'Required for split and identity_import.' },
             license: { type: 'string' },
             input: {
               type: 'object',
               required: ['kind'],
-              description: 'Split uses same-size row-major RRGGBBAA hex. Supply layers back to front, image and mask, or image and seed [x,y] with optional tolerance. Returns a dots surface for native particle edits.',
+              description: 'Split and identity_import use same-size row-major RRGGBBAA hex. Supply layers back to front, image and mask, or image and seed [x,y] with optional tolerance. Returns a dots surface for native particle edits.',
               properties: {
                 kind: { type: 'string', enum: ['image', 'mask', 'layers', 'segments'] },
                 image: { type: 'string' },
@@ -397,9 +401,30 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
                 layers: { type: 'array', items: { type: 'string' } },
                 parts: { type: 'array', minItems: 1, items: {
                   type: 'object', required: ['id', 'role', 'image'],
-                  description: 'Named RGBA segment. Optional parent, pivot, mask, channel, fill and tile_size. Back to front.',
+                  description: 'Named RGBA segment. Optional parent, pivot, mask, channel, fill and tile_size (omit tile_size for identity_import). Back to front.',
                 } },
                 max_edge: { type: 'integer', minimum: 1, maximum: 65535 },
+              },
+            },
+            regions: {
+              type: 'array',
+              minItems: 1,
+              description: 'Required for identity_import. Nonempty named regions on sampled ink layers returning unconfirmed static REST (__rest, beat 0) identity suggestions.',
+              items: {
+                type: 'object',
+                required: ['part', 'group'],
+                additionalProperties: false,
+                properties: {
+                  part: { type: 'string' },
+                  group: { type: 'string' },
+                  rect: {
+                    type: 'array',
+                    minItems: 4,
+                    maxItems: 4,
+                    items: { type: 'integer', minimum: 0 },
+                    description: 'Optional half-open [x, y, width, height] on the sampled canvas; omit for all ink.',
+                  },
+                },
               },
             },
             rgba_hex: { type: 'string', description: 'Row-major RRGGBBAA pixels for sprite_plan or regions.' },
@@ -425,7 +450,7 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
             rep: { type: 'string', description: 'Build just this representation.' },
             request: {
               type: 'object',
-              description: 'Query ops include describe, source, neighborhood, action, checks, pixel, pixel_colors (visible part counts per beat in a pixel action), pick, section, coverage, fit, motion, trace and probe_region. For probe_region match the preview rep, action, time_ms, size [w,h] and optional view_deg [yaw,pitch], revision and detail (default full). Use top-left pixels for region {kind:"point",at:[x,y]}, {kind:"rect",rect:[x,y,w,h]} or {kind:"mask",rect,rows} with binary rows. Filter by part and patch. Set details to true for IDs and samples.',
+              description: 'Query ops include describe, source, neighborhood, action, checks, pixel, pixel_colors (visible part counts per beat in a pixel action), pick, section, coverage, fit, motion, trace, identity, identity_migration, shape_math and probe_region. Use identity for bound source cells and particles, or identity_migration to inspect a proposed change. For multiple linked controls use shape_math with task {kind:"coordination",input} and the current revision. For probe_region match the preview rep, action, time_ms, size [w,h] and optional view_deg [yaw,pitch], revision and detail (default full). Use top-left pixels for region {kind:"point",at:[x,y]}, {kind:"rect",rect:[x,y,w,h]} or {kind:"mask",rect,rows} with binary rows. Filter by part and patch. Set details to true for IDs and samples.',
             },
             policy: { type: 'object', description: 'Fixed rules, required views and visual_review for checks, trial and repair.' },
             add_goals: { type: 'object', description: 'Extend the trial policy with required goals from the proposed action. Existing constraints stay in force.' },

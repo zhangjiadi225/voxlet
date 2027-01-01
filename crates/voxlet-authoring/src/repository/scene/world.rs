@@ -1,7 +1,7 @@
 //! The original cast remains immutable. Small edits name changed instances
 //! and assets only. The last published scene is selected by one atomic write.
 use super::{files, storage, Archive, Scene};
-use crate::scene::{Instance, Reference};
+use crate::scene::{Cast, Instance, Reference};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -26,6 +26,95 @@ struct History {
     batches: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentityScope {
+    Actor,
+    Asset,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorldIdentity {
+    pub actor: String,
+    pub scope: IdentityScope,
+    pub base_generation: usize,
+    pub identity_id: String,
+    pub target: crate::identity::NamedTarget,
+    pub edit: crate::identity::NamedEdit,
+}
+
+impl WorldIdentity {
+    fn source_alias<'a>(&self, cast: &'a Cast) -> Result<&'a str, String> {
+        cast.actors
+            .get(&self.actor)
+            .map(|actor| actor.asset.as_str())
+            .ok_or_else(|| format!("unknown actor {}", self.actor))
+    }
+
+    /// Select the destination asset alias for this scope and update `cast`,
+    /// cloning the source reference when an actor-scoped edit shares its alias.
+    fn apply_scope(&self, cast: &mut Cast) -> Result<String, String> {
+        let source_alias = self.source_alias(cast)?.to_owned();
+        let source_ref = cast
+            .assets
+            .get(&source_alias)
+            .ok_or_else(|| format!("unknown asset alias {source_alias}"))?
+            .clone();
+        match self.scope {
+            IdentityScope::Asset => Ok(source_alias),
+            IdentityScope::Actor => {
+                let shared = cast
+                    .actors
+                    .iter()
+                    .any(|(id, actor)| *id != self.actor && actor.asset == source_alias);
+                if !shared {
+                    return Ok(source_alias);
+                }
+                let cloned = clone_alias(&cast.assets, &source_alias, &self.actor);
+                cast.assets.insert(cloned.clone(), source_ref);
+                cast.actors
+                    .get_mut(&self.actor)
+                    .ok_or_else(|| format!("unknown actor {}", self.actor))?
+                    .asset
+                    .clone_from(&cloned);
+                Ok(cloned)
+            }
+        }
+    }
+}
+
+struct IdentityReply {
+    summary: Value,
+    scope: IdentityScope,
+    actor: String,
+    asset: String,
+}
+
+impl IdentityReply {
+    fn attach(self, reply: &mut Value) {
+        reply["identity_summary"] = self.summary;
+        reply["scope"] = json!(self.scope);
+        reply["actor"] = json!(self.actor);
+        reply["asset"] = json!(self.asset);
+    }
+}
+
+fn clone_alias(assets: &BTreeMap<String, Reference>, source: &str, actor: &str) -> String {
+    let base = format!("{source}__{actor}");
+    if !assets.contains_key(&base) {
+        return base;
+    }
+    let mut index = 2usize;
+    loop {
+        let candidate = format!("{base}_{index}");
+        if !assets.contains_key(&candidate) {
+            return candidate;
+        }
+        index += 1;
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "mode", deny_unknown_fields)]
 pub enum WorldEdit {
@@ -45,6 +134,13 @@ pub enum WorldEdit {
         asset_edits: BTreeMap<String, Vec<crate::guard::Mutation>>,
         interactions: Option<voxlet_format::interactions::Interactions>,
         operation_id: Option<String>,
+    },
+    #[serde(rename = "world_identity_trial")]
+    IdentityTrial {
+        scene: String,
+        base_revision: String,
+        operation_id: String,
+        identity_edit: Box<WorldIdentity>,
     },
     #[serde(rename = "world_accept")]
     Accept {
@@ -147,7 +243,29 @@ impl Scene {
 
 impl WorldEdit {
     pub fn apply(self, library: &Path) -> Result<Value, String> {
-        let (scene, base) = match &self {
+        let (edit, identity_edit) = match self {
+            Self::IdentityTrial {
+                scene,
+                base_revision,
+                operation_id,
+                identity_edit,
+            } => (
+                Self::Trial {
+                    scene,
+                    base_revision,
+                    actors: BTreeMap::new(),
+                    site_edits: BTreeMap::new(),
+                    assets: BTreeMap::new(),
+                    remove_actors: BTreeSet::new(),
+                    asset_edits: BTreeMap::new(),
+                    interactions: None,
+                    operation_id: Some(operation_id),
+                },
+                Some(identity_edit),
+            ),
+            other => (other, None),
+        };
+        let (scene, base) = match &edit {
             Self::Trial {
                 scene,
                 base_revision,
@@ -172,6 +290,7 @@ impl WorldEdit {
                 base_revision,
                 ..
             } => (scene, base_revision),
+            Self::IdentityTrial { .. } => unreachable!(),
         };
         let root = files::path(library, scene)?;
         if !root.join("cast.json").is_file() {
@@ -184,16 +303,17 @@ impl WorldEdit {
         }
         let mut candidate = None;
         let mut asset_trials = None;
+        let mut identity_reply = None;
         // Hold all participating project locks through the single world pointer write.
         let mut locks = batch::Locks::default();
-        match self {
+        match edit {
             Self::Trial {
                 actors,
                 site_edits,
                 assets,
                 remove_actors,
                 scene,
-                asset_edits,
+                mut asset_edits,
                 interactions,
                 operation_id,
                 base_revision,
@@ -251,6 +371,24 @@ impl WorldEdit {
                     return Err("cannot replace and edit the same asset alias".into());
                 }
                 cast.assets.extend(assets);
+                if let Some(spec) = identity_edit.as_deref() {
+                    if operation_id
+                        .as_deref()
+                        .is_none_or(|id| id.trim().is_empty())
+                    {
+                        return Err("asset_edits requires operation_id".into());
+                    }
+                    let (mutations, summary) =
+                        batch::plan_identity(library, &original.stage, spec, &mut locks)?;
+                    let dest_alias = spec.apply_scope(&mut cast)?;
+                    asset_edits.insert(dest_alias.clone(), mutations);
+                    identity_reply = Some(IdentityReply {
+                        summary,
+                        scope: spec.scope,
+                        actor: spec.actor.clone(),
+                        asset: dest_alias,
+                    });
+                }
                 let mut batch_id = None;
                 if !asset_edits.is_empty() {
                     let op = operation_id
@@ -264,7 +402,10 @@ impl WorldEdit {
                         return Err("asset_edits requires a retained alias".into());
                     }
                     let key = crate::digest(&(&base_revision, op))?;
-                    let request = crate::digest(&(&cast, &asset_edits))?;
+                    let request = match identity_edit.as_deref() {
+                        Some(spec) => crate::digest(&(&cast, &asset_edits, spec))?,
+                        None => crate::digest(&(&cast, &asset_edits))?,
+                    };
                     let batch = batch::Batch::prepare(
                         library,
                         &scene,
@@ -273,12 +414,15 @@ impl WorldEdit {
                         &key,
                         &request,
                         &mut locks,
+                        identity_edit.as_deref(),
                     )?;
                     if !batch.ready() {
-                        return Ok(
-                            json!({"review_required":true, "base_revision":base_revision,
-                            "asset_trials": batch, "operation_id":op}),
-                        );
+                        let mut reply = json!({"review_required":true, "base_revision":base_revision,
+                        "asset_trials": batch, "operation_id":op});
+                        if let Some(info) = identity_reply {
+                            info.attach(&mut reply);
+                        }
+                        return Ok(reply);
                     }
                     batch.pin(&mut cast)?;
                     batch_id = Some(files::store(&root, &batch)?);
@@ -374,6 +518,7 @@ impl WorldEdit {
                 h.drafts.clear();
                 h.batches.clear();
             }
+            Self::IdentityTrial { .. } => unreachable!(),
         }
         let mut reply = h.summary(&root)?;
         if let Some((id, path)) = candidate {
@@ -382,6 +527,9 @@ impl WorldEdit {
         }
         if let Some(trials) = asset_trials {
             reply["asset_trials"] = json!(trials);
+        }
+        if let Some(info) = identity_reply {
+            info.attach(&mut reply);
         }
         storage::write_json(&files::path(&root, "world.json")?, &h).map_err(|e| e.to_string())?;
         Ok(reply)

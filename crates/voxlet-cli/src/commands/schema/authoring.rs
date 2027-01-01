@@ -2,6 +2,7 @@ mod drawing;
 #[cfg(test)]
 mod driver_tests;
 mod drivers;
+mod identity;
 mod motion_links;
 mod staging;
 
@@ -302,7 +303,7 @@ pub(crate) fn site_filter() -> Value {
 
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["preview_cpu","budget","world_history","world_sites","world_changes","world_delta","world_preview","describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
+        "op":{"enum":["preview_cpu","budget","world_history","world_sites","world_changes","world_delta","world_preview","describe","artifacts","source","surface_sources","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation","shape_math"]},
         "base_scene_id":{"type":"string","pattern":"^[0-9a-f]{16}$","description":"For world_delta or world_preview supply the published scene_id."},
         "options":region_options(),
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
@@ -363,7 +364,22 @@ pub(crate) fn query_schema() -> Value {
             "properties":{"at":pixel,"pair":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"string"}},"expected_front":{"type":"string"}}}}
     }}});
     schema["properties"]["details"] = probe_details();
-    schema["properties"]["revision"] = json!({"type":"string","description":"For probe_region, reject a different source revision."});
+    schema["properties"]["revision"] = json!({"type":"string","description":"For probe_region, shape_math and surface_sources, reject a different source revision."});
+    schema["properties"]["parts"] = json!({"type":"array","items":{"type":"string","minLength":1},"minItems":1,
+        "uniqueItems":true,"description":"For surface_sources, use distinct original node IDs from one representation."});
+    schema["properties"]["task"] = json!({
+        "type":"object","additionalProperties":false,"required":["kind"],
+        "description":"Read-only geometry. Use kind guide for input examples. Use path - for standalone form, section_fit, multiview, loft, project, warp or sheet coordination without source bindings. Read layer_profile from the original rest drawing.",
+        "properties":{
+            "kind":{"enum":voxlet_authoring::shape_math::KINDS},
+            "input":{"type":"object","description":"Fit calibrated points and contours, loft stations, project handles, deform drawings, measure samples, survey two scalar morph ranges, coordinate many controls across actions and sheets or estimate local morphs."},
+            "attach":{"type":"object","required":["rep","part","patch","material"],"description":"Loft only. Propose adding a new named point patch."}
+        },
+        "if":{"properties":{"kind":{"const":"guide"}}},
+        "then":{"not":{"anyOf":[{"required":["input"]},{"required":["attach"]}]}},
+        "else":{"required":["input"]},
+        "allOf":[{"if":{"required":["attach"]},"then":{"properties":{"kind":{"const":"loft"}}}}]
+    });
     schema["properties"]["view_deg"] = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"},"description":"[yaw,pitch] in degrees for probe_region."});
     schema["if"] = json!({"properties":{"op":{"const":"probe_region"}}});
     schema["then"] = json!({"required":["rep","action","time_ms","size","region"],
@@ -371,11 +387,17 @@ pub(crate) fn query_schema() -> Value {
         "if":{"required":["patch"]},"then":{"required":["part"]}});
     schema["else"] = json!({"properties":{"map":{"type":"object"}}});
     schema["allOf"] = json!([{"if":{"required":["preview"]},"then":{"properties":{"op":{"enum":["scene","scene_render","preview_cpu","budget"]}}}},
+        {"if":{"properties":{"op":{"const":"shape_math"}}},
+         "then":{"required":["task"],"additionalProperties":false,"properties":{"op":{},"revision":{},"task":{}}},
+         "else":{"not":{"required":["task"]}}},
         {"if":{"properties":{"op":{"const":"world_sites"}}},"then":{"additionalProperties":false,
             "properties":{"op":{},"filter":site_filter(),"time_ms":{},"camera":{},"recording":{}},"not":{"required":["recording","camera"]}}},
         {"if":{"properties":{"op":{"const":"world_changes"}}},"then":{"additionalProperties":false,"properties":{"op":{},"index":{}}}},
         {"if":{"properties":{"op":{"const":"world_preview"}}},"then":{"required":["base_scene_id","edit"]}},
         {"if":{"properties":{"op":{"const":"world_delta"}}},"then":{"required":["base_scene_id"]}},
+        {"if":{"properties":{"op":{"const":"surface_sources"}}},
+         "then":{"required":["rep","parts","revision"],"additionalProperties":false,
+            "properties":{"op":{},"rep":{},"parts":{},"revision":{}}}},
         {"if":{"properties":{"op":{"const":"source"}}},
          "then":{"required":["rep","part"],"description":"Inspect one part. For surfaces also pass a patch from describe. Use describe for part limits, locks, drivers and action tracks."}},
         {"if":{"properties":{"op":{"const":"action"}}},
@@ -397,6 +419,7 @@ pub(crate) fn query_schema() -> Value {
         {"if":{"properties":{"op":{"const":"calibration_deviation"}}},
         "then":{"required":["rep","action"],"additionalProperties":false,
             "properties":{"op":{},"rep":{},"action":{},"time_ms":{},"point_budget":{},"fitting_mode":{},"bindings":{},"labels":{}}}}]);
+    identity::extend_query(&mut schema);
     schema
 }
 
@@ -418,7 +441,7 @@ fn stroke_schema() -> Value {
 
 fn edit_operation() -> Value {
     let mut schema = json!({"type":"object","required":["op","part"],"properties":{
-        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","insert_key","update_key","remove_key","move_patch","draw","add_patch","remove_patch","resample","add_point","update_point","remove_point","sculpt","split","bind","set_joint","name_pose"]},
+        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","insert_key","update_key","remove_key","move_patch","draw","add_patch","remove_patch","resample","add_point","refine_edge","collapse_edge","repair_gap","update_point","remove_point","sculpt","split","bind","set_joint","name_pose"]},
         "new_part":{"type":"string","default":"target","description":"For split, extract a connected seed region, exact ids or a probe selection from an explicit point patch in a single surface representation. A child keeps its point IDs. Supported backing becomes <new_part>_inferred on the parent."},
         "tolerance":{"type":"integer","minimum":0,"maximum":442,"description":"RGB distance from seed. Defaults to 32, or unrestricted when radius is given."},
         "pose":{"type":"string","description":"Pose name for this part and representation."},
@@ -439,6 +462,24 @@ fn edit_operation() -> Value {
         "source":{"type":"object","description":"New patch for add_patch."},
         "stroke":stroke_schema()
     }});
+    let id = json!({"type":"string","minLength":1});
+    let pair = |description: &str| {
+        json!({"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,"items":id,
+            "description":description})
+    };
+    let parents = pair("For refine_edge or repair_gap, two distinct existing source point IDs on the same patch whose observed midpoint defines the inserted point.");
+    let witnesses = pair("For repair_gap, two distinct existing source point IDs on the same patch enclosing the gap alongside parents.");
+    let mut keep = id.clone();
+    keep["description"] =
+        json!("For collapse_edge, the surviving source point ID on the same patch.");
+    let mut remove = id.clone();
+    remove["description"] = json!(
+        "For collapse_edge, the removed source point ID on the same patch, distinct from keep."
+    );
+    schema["properties"]["parents"] = parents.clone();
+    schema["properties"]["witnesses"] = witnesses.clone();
+    schema["properties"]["keep"] = keep.clone();
+    schema["properties"]["remove"] = remove.clone();
     schema["properties"]["parent"] = json!({"type":["string","null"],"description":"For set_joint, reparent or detach with null. Omitting the pivot preserves its rest position."});
     schema["properties"]["pivot_point"] = json!({"type":"object","required":["part","patch","point_id"],"additionalProperties":false,
         "properties":{"part":{"type":"string"},"patch":{"type":"string"},"point_id":{"type":"string"}},
@@ -456,6 +497,22 @@ fn edit_operation() -> Value {
             "oneOf":[{"required":["seed"]},{"required":["ids"]},{"required":["selection"]}],
             "if":{"anyOf":[{"required":["radius"]},{"required":["tolerance"]}]},"then":{"required":["seed"]}}},
         {"if":{"properties":{"op":{"enum":["add_point","update_point"]}}},"then":{"required":["patch","point_id","point"]}},
+        {"if":{"properties":{"op":{"const":"refine_edge"}}},
+            "then":{"required":["patch","point_id","parents"],"additionalProperties":false,
+                "description":"Surface only. Insert a named point at the compiler-observed midpoint of two distinct existing points on the same patch without caller geometry.",
+                "properties":{"op":{"const":"refine_edge"},"part":id,"patch":id,"point_id":id,"parents":parents}}},
+        {"if":{"properties":{"op":{"const":"collapse_edge"}}},
+            "then":{"required":["patch","keep","remove"],"additionalProperties":false,
+                "description":"Surface only. Collapse two distinct existing points on the same patch by keeping keep and removing remove without caller geometry.",
+                "properties":{"op":{"const":"collapse_edge"},"part":id,"patch":id,"keep":keep,"remove":remove}},
+            "else":{"not":{"anyOf":[{"required":["keep"]},{"required":["remove"]}]}}},
+        {"if":{"properties":{"op":{"const":"repair_gap"}}},
+            "then":{"required":["patch","point_id","parents","witnesses"],"additionalProperties":false,
+                "description":"Surface only. Insert a named point at the compiler-observed gap midpoint of two distinct existing parents enclosed by two distinct existing witnesses on the same patch without caller geometry.",
+                "properties":{"op":{"const":"repair_gap"},"part":id,"patch":id,"point_id":id,"parents":parents,"witnesses":witnesses}},
+            "else":{"not":{"required":["witnesses"]}}},
+        {"if":{"required":["parents"]},
+            "then":{"properties":{"op":{"enum":["refine_edge","repair_gap"]}}}},
         {"if":{"properties":{"op":{"const":"remove_point"}}},"then":{"required":["patch","point_id"]}},
         {"if":{"properties":{"op":{"const":"draw"}}},"then":{"required":["patch","stroke"]}},
         {"if":{"properties":{"op":{"const":"set_joint"}}},"then":{
@@ -463,6 +520,7 @@ fn edit_operation() -> Value {
             "anyOf":[{"required":["parent"]},{"required":["pivot"]},{"required":["pivot_point"]},{"required":["axis"]},{"required":["limits_deg"]}],
             "not":{"required":["pivot","pivot_point"]}}}
     ]);
+    identity::extend_edits(&mut schema);
     drawing::extend_edits(&mut schema);
     drivers::extend_edits(&mut schema);
     schema
@@ -587,8 +645,8 @@ fn review_schema() -> Value {
 
 pub(crate) fn edit_schema() -> Value {
     let mut schema = json!({"type":"object","required":["mode"],"properties":{
-        "mode":{"enum":["create","drawing","split","adopt","trial","repair","accept","approve","discard","restore","compose","world_trial","world_accept","world_discard","world_restore","world_compact","save_calibration","relink_calibration","propose_calibration"]},
-        "entity_id":{"type":"string","description":"Required with input in mode split. Use a new directory."},
+        "mode":{"enum":["create","drawing","split","adopt","trial","shape_trial","repair","accept","approve","discard","restore","compose","world_trial","world_identity_trial","world_accept","world_discard","world_restore","world_compact","save_calibration","relink_calibration","propose_calibration"]},
+        "entity_id":{"type":"string","description":"Required with input in mode split or identity_import. Use a new directory."},
         "license":{"type":"string"},"input":split_input(),
         "directory":{"type":"string","description":"Source-only or plain export directory under the library to adopt at revision."},
         "output":{"type":"string","description":"New scene or adopted project directory under the library."},
@@ -628,7 +686,7 @@ pub(crate) fn edit_schema() -> Value {
     props["interactions"] =
         props["cast"]["properties"]["environment"]["properties"]["interactions"].clone();
     props["remove_actors"] = json!({"type":"array","items":{"type":"string"},"uniqueItems":true});
-    props["max_vxc_bytes"] = json!({"type":"integer","minimum":0,"description":"Optional output size warning for split."});
+    props["max_vxc_bytes"] = json!({"type":"integer","minimum":0,"description":"Optional output size warning for split or identity_import."});
     props["view_id"] = json!({"type":"string"});
     props["image"] =
         project["properties"]["views"]["additionalProperties"]["properties"]["reference"].clone();
@@ -636,9 +694,19 @@ pub(crate) fn edit_schema() -> Value {
     props["spec"] = calibration_proposal_schema();
     props["base_deviation"] = deviation.clone();
     props["candidate_deviation"] = deviation;
+    props["tasks"] = json!({"type":"array","minItems":1,
+    "description":"Expand geometry against base_revision, without sending particle arrays. Use the shape_math guide for inputs.",
+    "items":{"type":"object","required":["kind","input"],"additionalProperties":false,
+        "properties":{"kind":{"enum":voxlet_authoring::shape_math::EDIT_KINDS},"input":{"type":"object"},"attach":{"type":"object"}},
+        "if":{"properties":{"kind":{"const":"loft"}}},"then":{"required":["attach"]},"else":{"not":{"required":["attach"]}},
+        "allOf":[
+            {"if":{"properties":{"kind":{"const":"form"}}},"then":{"properties":{"input":{"required":["stations","target"]}}}},
+            {"if":{"properties":{"kind":{"const":"warp"}}},"then":{"properties":{"input":{"required":["drawing"]}}}},
+            {"if":{"properties":{"kind":{"const":"deform"}}},"then":{"properties":{"input":{"required":["name"]}}}}
+        ]}});
     schema["allOf"] = json!([
         {"if":{"properties":{"mode":{"const":"drawing"}}},"then":drawing::request()},
-        {"if":{"properties":{"mode":{"enum":["world_trial","world_accept","world_discard","world_restore","world_compact"]}}},
+        {"if":{"properties":{"mode":{"enum":["world_trial","world_identity_trial","world_accept","world_discard","world_restore","world_compact"]}}},
             "then":{"required":["scene","base_revision"]}},
         {"if":{"required":["site_edits"]},"then":{"properties":{"mode":{"const":"world_trial"}}}},
         {"if":{"required":["asset_edits"]},"then":{"required":["operation_id"],"properties":{"mode":{"const":"world_trial"}}}},
@@ -646,6 +714,10 @@ pub(crate) fn edit_schema() -> Value {
             "then":{"required":["candidate_revision"]}},
         {"if":{"properties":{"mode":{"const":"world_restore"}}},
             "then":{"required":["revision"]}},
+        {"if":{"properties":{"mode":{"const":"shape_trial"}}},
+            "then":{"required":["operation_id","base_revision","tasks"],"additionalProperties":false,
+                "properties":{"mode":{},"operation_id":{},"base_revision":{},"tasks":{},"add_goals":{}}},
+            "else":{"not":{"required":["tasks"]}}},
         {"if":{"properties":{"mode":{"const":"trial"}}},
             "then":{"required":["operation_id","base_revision","changes"],"additionalProperties":false,
                 "properties":{"mode":{},"operation_id":{},"base_revision":{},"changes":{},"add_goals":{}},
@@ -660,7 +732,158 @@ pub(crate) fn edit_schema() -> Value {
             "then":{"required":["operation_id","base_revision","spec"],"additionalProperties":false,
                 "properties":{"mode":{},"operation_id":{},"base_revision":{},"spec":{},"base_deviation":{},"candidate_deviation":{}}}}
     ]);
+    identity::extend_edit_modes(&mut schema);
     schema
+}
+
+#[test]
+fn batch_source_query_requires_distinct_nodes_and_a_revision() {
+    let schema = query_schema();
+    let ops = &schema["properties"]["op"]["enum"];
+    assert!(ops.as_array().unwrap().contains(&json!("surface_sources")));
+    let parts = &schema["properties"]["parts"];
+    assert_eq!(parts["minItems"], 1);
+    assert_eq!(parts["uniqueItems"], true);
+    let clause = schema["allOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["if"]["properties"]["op"]["const"] == "surface_sources")
+        .unwrap();
+    assert_eq!(
+        clause["then"]["required"],
+        json!(["rep", "parts", "revision"])
+    );
+}
+
+#[test]
+fn refine_edge_edit_op_requires_distinct_parents_without_geometry() {
+    let edit = edit_schema();
+    assert!(!edit["properties"]["mode"]["enum"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("refine_edge")));
+    let op = &edit["properties"]["changes"]["items"]["properties"]["ops"]["items"];
+    let ops = op["properties"]["op"]["enum"].as_array().unwrap();
+    let add_idx = ops.iter().position(|v| v == "add_point").unwrap();
+    assert_eq!(ops[add_idx + 1], json!("refine_edge"));
+    let parents = &op["properties"]["parents"];
+    assert_eq!(parents["type"], "array");
+    assert_eq!(parents["minItems"], 2);
+    assert_eq!(parents["maxItems"], 2);
+    assert_eq!(parents["uniqueItems"], true);
+    assert_eq!(parents["items"], json!({"type":"string","minLength":1}));
+    let clause = op["allOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["if"]["properties"]["op"]["const"] == "refine_edge")
+        .unwrap();
+    assert_eq!(
+        clause["then"]["required"],
+        json!(["patch", "point_id", "parents"])
+    );
+    assert_eq!(clause["then"]["additionalProperties"], false);
+    let allowed = clause["then"]["properties"].as_object().unwrap();
+    assert_eq!(allowed.len(), 5);
+    for key in ["op", "part", "patch", "point_id", "parents"] {
+        assert!(allowed.contains_key(key), "missing {key}");
+    }
+    assert!(!allowed.contains_key("point"));
+    assert_eq!(clause["then"]["properties"]["parents"], *parents);
+    assert!(clause.get("else").is_none());
+    let parents_clause = op["allOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["if"]["required"] == json!(["parents"]))
+        .unwrap();
+    assert_eq!(
+        parents_clause["then"],
+        json!({"properties":{"op":{"enum":["refine_edge","repair_gap"]}}})
+    );
+}
+
+#[test]
+fn collapse_edge_and_repair_gap_edit_ops_are_strict_without_geometry() {
+    let edit = edit_schema();
+    let modes = edit["properties"]["mode"]["enum"].as_array().unwrap();
+    assert!(!modes.contains(&json!("collapse_edge")));
+    assert!(!modes.contains(&json!("repair_gap")));
+
+    let op = &edit["properties"]["changes"]["items"]["properties"]["ops"]["items"];
+    let ops = op["properties"]["op"]["enum"].as_array().unwrap();
+    let refine_idx = ops.iter().position(|v| v == "refine_edge").unwrap();
+    assert_eq!(ops[refine_idx + 1], json!("collapse_edge"));
+    assert_eq!(ops[refine_idx + 2], json!("repair_gap"));
+
+    let id = json!({"type":"string","minLength":1});
+    let keep = &op["properties"]["keep"];
+    let remove = &op["properties"]["remove"];
+    for field in [keep, remove] {
+        assert_eq!(field["type"], "string");
+        assert_eq!(field["minLength"], 1);
+    }
+
+    let parents = &op["properties"]["parents"];
+    let witnesses = &op["properties"]["witnesses"];
+    assert_eq!(witnesses["type"], "array");
+    assert_eq!(witnesses["minItems"], 2);
+    assert_eq!(witnesses["maxItems"], 2);
+    assert_eq!(witnesses["uniqueItems"], true);
+    assert_eq!(witnesses["items"], id);
+
+    let all_of = op["allOf"].as_array().unwrap();
+    let collapse = all_of
+        .iter()
+        .find(|c| c["if"]["properties"]["op"]["const"] == "collapse_edge")
+        .unwrap();
+    assert_eq!(
+        collapse["then"]["required"],
+        json!(["patch", "keep", "remove"])
+    );
+    assert_eq!(collapse["then"]["additionalProperties"], false);
+    let collapse_props = collapse["then"]["properties"].as_object().unwrap();
+    assert_eq!(collapse_props.len(), 5);
+    for key in ["op", "part", "patch", "keep", "remove"] {
+        assert!(collapse_props.contains_key(key), "missing {key}");
+    }
+    assert!(!collapse_props.contains_key("point"));
+    assert!(!collapse_props.contains_key("point_id"));
+    assert!(!collapse_props.contains_key("parents"));
+    assert!(!collapse_props.contains_key("witnesses"));
+    assert_eq!(collapse_props["part"], id);
+    assert_eq!(collapse_props["patch"], id);
+    assert_eq!(collapse_props["keep"], *keep);
+    assert_eq!(collapse_props["remove"], *remove);
+    assert_eq!(
+        collapse["else"],
+        json!({"not":{"anyOf":[{"required":["keep"]},{"required":["remove"]}]}})
+    );
+
+    let repair = all_of
+        .iter()
+        .find(|c| c["if"]["properties"]["op"]["const"] == "repair_gap")
+        .unwrap();
+    assert_eq!(
+        repair["then"]["required"],
+        json!(["patch", "point_id", "parents", "witnesses"])
+    );
+    assert_eq!(repair["then"]["additionalProperties"], false);
+    let repair_props = repair["then"]["properties"].as_object().unwrap();
+    assert_eq!(repair_props.len(), 6);
+    for key in ["op", "part", "patch", "point_id", "parents", "witnesses"] {
+        assert!(repair_props.contains_key(key), "missing {key}");
+    }
+    assert!(!repair_props.contains_key("point"));
+    assert!(!repair_props.contains_key("keep"));
+    assert!(!repair_props.contains_key("remove"));
+    assert_eq!(repair_props["part"], id);
+    assert_eq!(repair_props["patch"], id);
+    assert_eq!(repair_props["point_id"], id);
+    assert_eq!(repair_props["parents"], *parents);
+    assert_eq!(repair_props["witnesses"], *witnesses);
+    assert_eq!(repair["else"], json!({"not":{"required":["witnesses"]}}));
 }
 
 #[test]

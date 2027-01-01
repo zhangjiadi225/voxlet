@@ -25,6 +25,11 @@ use voxlet_sim::packet::HostPacket;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
+    ShapeMath {
+        task: Box<crate::shape_math::Task>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        revision: Option<String>,
+    },
     Describe {
         #[serde(default)]
         selector: Selector,
@@ -39,6 +44,12 @@ pub enum Query {
         patch: Option<String>,
         #[serde(default)]
         point_id: Option<String>,
+    },
+    /// Read multiple original node patches in one revision-checked snapshot.
+    SurfaceSources {
+        rep: String,
+        revision: String,
+        parts: Vec<String>,
     },
     Action {
         action: String,
@@ -61,6 +72,8 @@ pub enum Query {
         part: String,
     },
     ProbeRegion(RegionQuery),
+    Identity(Box<crate::identity::Request>),
+    IdentityMigration(Box<crate::identity::migration::Request>),
     Pick {
         rep: String,
         origin: [f32; 3],
@@ -193,6 +206,34 @@ impl Query {
                 .ok_or("missing preview actor")
         };
         let evidence = match self {
+            Self::ShapeMath {
+                task,
+                revision: expected,
+            } => {
+                if expected.as_deref().is_some_and(|id| id != revision) {
+                    return Err("shape_math: stale entity revision".into());
+                }
+                use crate::shape_math::{self, Task};
+                match task.as_ref() {
+                    Task::Coordination { input } => {
+                        shape_math::coordination::solve(input, doc, revision, load)?
+                    }
+                    Task::Posed { input } => {
+                        model(&input.rep)?;
+                        let product = load(&input.rep)?;
+                        let evidence = shape_math::posed::solve(input, product.borrow())?;
+                        serde_json::to_value(evidence).map_err(|e| e.to_string())?
+                    }
+                    Task::Transport { input } => {
+                        model(&input.rep)?;
+                        let product = load(&input.rep)?;
+                        let evidence =
+                            shape_math::transport::solve(input, doc, revision, product.borrow())?;
+                        serde_json::to_value(evidence).map_err(|e| e.to_string())?
+                    }
+                    _ => task.on_source(doc, revision)?,
+                }
+            }
             Self::Source {
                 rep,
                 part,
@@ -207,6 +248,35 @@ impl Query {
                 patch.as_deref(),
                 point_id.as_deref(),
             )?,
+            Self::SurfaceSources {
+                rep,
+                revision: expected,
+                parts,
+            } => {
+                if expected != revision {
+                    return Err("surface_sources: stale entity revision".into());
+                }
+                let surface = model(rep)?;
+                if parts.is_empty() || parts.len() > surface.nodes.len() {
+                    return Err("surface_sources requires distinct source nodes".into());
+                }
+                #[derive(Serialize)]
+                struct NodeSource<'a> {
+                    source: &'a voxlet_compiler::pipelines::surface::Node,
+                    spec: &'a voxlet_compiler::entity::Part,
+                }
+                let mut nodes = BTreeMap::new();
+                for part in parts {
+                    let source = surface.nodes.get(part).ok_or("missing source node")?;
+                    let spec = doc.parts.get(part).ok_or("unknown part")?;
+                    if nodes.insert(part, NodeSource { source, spec }).is_some() {
+                        return Err("surface_sources: repeated node".into());
+                    }
+                }
+                json!({"rep":rep,"spacing":surface.spacing,"nodes":nodes,
+                    "node_count":surface.nodes.len(),"tags":doc.tags,
+                    "action_count":doc.actions.len()})
+            }
             Self::ProbeRegion(query) => {
                 query.check_revision(revision)?;
                 model(&query.rep)?;
@@ -321,6 +391,12 @@ impl Query {
                 };
                 report["configured"] = json!(!policy.rules.is_empty());
                 report
+            }
+            Self::IdentityMigration(request) => {
+                json!({"identity_migration": request.run(doc, policy)?})
+            }
+            Self::Identity(request) => {
+                json!({"identity": request.evaluate(doc, policy, revision, load)?})
             }
             Self::PixelColors { rep, action, part } => {
                 let product = load(rep)?;

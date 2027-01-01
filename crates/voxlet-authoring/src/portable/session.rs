@@ -4,13 +4,22 @@ use super::{Cast, Document, Inspection, Mutation, Output, Perform, Policy, Query
 use crate::{
     calibration::{CalibrationProject, ReferenceImageRef},
     guard::Report,
+    identity::{migration::BindingMigration, Bindings, Group, NamedEdit, NamedTarget, Table},
     scene::{Provenance, Reference, Scene},
+    shape_math::form::FormTrace,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::json;
 use std::collections::BTreeMap;
 use voxlet_compiler::entity::Compilation;
 use voxlet_format::VoxletLimits;
+
+// Reject explicit `target: null` while still allowing omitted `target`.
+fn present_target<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<NamedTarget>, D::Error> {
+    NamedTarget::deserialize(deserializer).map(Some)
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -29,6 +38,12 @@ pub enum SessionCommand {
         revision: String,
         request: Query,
     },
+    ShapeTrial {
+        base_revision: String,
+        tasks: Vec<crate::shape_math::Task>,
+        #[serde(default)]
+        add_goals: Policy,
+    },
     Trial {
         base_revision: String,
         changes: Vec<Mutation>,
@@ -45,6 +60,39 @@ pub enum SessionCommand {
     Accept {
         base_revision: String,
         candidate_revision: String,
+    },
+    IdentityDraft(Box<crate::identity::migration::DraftRequest>),
+    SaveIdentity {
+        base_revision: String,
+        name: String,
+        table: Box<Table>,
+    },
+    IdentityPartition {
+        base_revision: String,
+        identity_id: String,
+        target: NamedTarget,
+        groups: Vec<Group>,
+    },
+    RestoreIdentity {
+        base_revision: String,
+        identity_id: String,
+        bindings: Box<Bindings>,
+    },
+    IdentityBindings {
+        revision: String,
+    },
+    IdentityCatalog {
+        revision: String,
+        #[serde(default, deserialize_with = "present_target")]
+        target: Option<NamedTarget>,
+    },
+    IdentityTrial {
+        base_revision: String,
+        identity_id: String,
+        target: NamedTarget,
+        edit: NamedEdit,
+        #[serde(default)]
+        add_goals: Policy,
     },
     Export {
         revision: String,
@@ -186,6 +234,8 @@ impl Version {
 struct Draft {
     version: Version,
     changes: Vec<Mutation>,
+    /// Private form rasterization traces (nearest-neighbor or opt-in linear coverage) captured during `ShapeTrial`.
+    form_traces: Vec<FormTrace>,
     eligibility: Result<(), &'static str>,
 }
 
@@ -195,6 +245,10 @@ pub struct Session {
     active: Option<Version>,
     draft: Option<Draft>,
     calibration: Option<(String, CalibrationProject)>,
+    bindings: Option<Bindings>,
+    /// Only a freshly opened source may restore host-pinned bindings, before any
+    /// save, restore, or accepted edit alters this session's identity lineage.
+    can_restore_identity: bool,
 }
 
 impl Session {
@@ -217,6 +271,16 @@ impl Session {
             .or_else(|_| Ok(&self.pending(revision)?.version))
     }
 
+    fn identity_output(version: &Version, bindings: Option<&Bindings>) -> Result<Output, String> {
+        let identity_id = bindings.map(Bindings::id).transpose()?;
+        Ok(Output::report(json!({
+            "entity_id": version.source.entity_id,
+            "revision": version.build.revision(),
+            "identity_id": identity_id,
+            "bindings": bindings,
+        })))
+    }
+
     fn save_calibration(&mut self, project: CalibrationProject) -> Result<String, String> {
         let id = project.revision_id()?;
         self.calibration = Some((id.clone(), project));
@@ -228,13 +292,31 @@ impl Session {
         Ok(id)
     }
 
-    fn stage(&mut self, policy: Policy, (trial, build): (Trial, Compilation)) -> Output {
+    fn stage(
+        &mut self,
+        policy: Policy,
+        (mut trial, build): (Trial, Compilation),
+        form_traces: Option<Vec<FormTrace>>,
+    ) -> Output {
         let changed = trial.before.revision != trial.after.revision;
-        let output = Output::report(
-            json!({"trial":trial, "requires_visual_review":policy.needs_review(),
+        // `Some(_)` marks a generated trial with a compact receipt, even when empty.
+        let compact = form_traces.is_some();
+        // Keep the approved edit payload for replay, without first encoding a
+        // second copy of every generated particle into the session response.
+        let changes = compact.then(|| std::mem::take(&mut trial.mutations));
+        let mut report = json!({"trial":trial, "requires_visual_review":policy.needs_review(),
             "candidate_schema_version":changed.then_some(trial.candidate.schema_version),
-            "candidate_revision":changed.then_some(&trial.after.revision)}),
-        );
+            "candidate_revision":changed.then_some(&trial.after.revision)});
+        if let Some(changes) = changes {
+            if let Some(summary) = report["trial"].as_object_mut() {
+                summary.remove("mutations");
+                summary.insert(
+                    "generated_ops".into(),
+                    json!(changes.iter().map(|m| m.ops.len()).sum::<usize>()),
+                );
+            }
+            trial.mutations = changes;
+        }
         if changed {
             self.draft = Some(Draft {
                 version: Version {
@@ -244,10 +326,39 @@ impl Session {
                     build,
                 },
                 changes: trial.mutations,
+                form_traces: form_traces.unwrap_or_default(),
                 eligibility: trial.eligible.then_some(()).ok_or("unmet checks"),
             });
         }
-        output
+        Output::report(report)
+    }
+
+    fn stage_changes(
+        &mut self,
+        revision: &str,
+        changes: Vec<Mutation>,
+        add_goals: Policy,
+        form_traces: Option<Vec<FormTrace>>,
+    ) -> Result<Output, String> {
+        let base = self.base(revision)?;
+        let policy = base.policy.extend(&add_goals)?;
+        // Only an immutable in-session version owns both the checked report
+        // and the exact products it measured. New goals need a fresh baseline.
+        let before = if add_goals.rules.is_empty() && !add_goals.needs_review() {
+            base.report.clone()
+        } else {
+            policy.inspect_compilation(&base.source, &base.build)?
+        };
+        let (mut trial, build) = policy.trial_using(&base.source, &changes, &base.build, before)?;
+        if form_traces.is_some() {
+            // Generated trials can expand into a much larger source. A later
+            // export must fit back through the host's normal upload path.
+            drop(changes);
+            trial.candidate = trial
+                .candidate
+                .check_portable_source(&trial.after.revision)?;
+        }
+        Ok(self.stage(policy, (trial, build), form_traces))
     }
 
     pub fn execute(&mut self, command: SessionCommand) -> Result<Output, String> {
@@ -280,30 +391,45 @@ impl Session {
                 };
                 let output = version.summary();
                 self.active = Some(version);
+                self.bindings = None;
+                self.can_restore_identity = true;
                 self.upload = Upload::default();
                 Ok(output)
             }
             Query { revision, request } => self.version(&revision)?.query(request),
-            Trial { .. } | Repair { .. } | ProposeCalibration { .. } if self.draft.is_some() => {
+            Trial { .. }
+            | ShapeTrial { .. }
+            | IdentityTrial { .. }
+            | Repair { .. }
+            | ProposeCalibration { .. }
+            | SaveIdentity { .. }
+            | IdentityPartition { .. }
+            | RestoreIdentity { .. }
+                if self.draft.is_some() =>
+            {
                 Err("accept or discard the current draft first".into())
+            }
+            ShapeTrial {
+                base_revision,
+                tasks,
+                add_goals,
+            } => {
+                let base = self.base(&base_revision)?;
+                let expansion = crate::shape_math::expand(&base.source, &base_revision, &tasks)?;
+                let mut staged = self.stage_changes(
+                    &base_revision,
+                    expansion.changes,
+                    add_goals,
+                    Some(expansion.form_traces),
+                )?;
+                staged.result["shape_summary"] = serde_json::Value::Array(expansion.summary);
+                Ok(staged)
             }
             Trial {
                 base_revision,
                 changes,
                 add_goals,
-            } => {
-                let base = self.base(&base_revision)?;
-                let policy = base.policy.extend(&add_goals)?;
-                // Only an immutable in-session version owns both the checked report
-                // and the exact products it measured. New goals need a fresh baseline.
-                let before = if add_goals.rules.is_empty() && !add_goals.needs_review() {
-                    base.report.clone()
-                } else {
-                    policy.inspect_compilation(&base.source, &base.build)?
-                };
-                let result = policy.trial_using(&base.source, &changes, &base.build, before)?;
-                Ok(self.stage(policy, result))
-            }
+            } => self.stage_changes(&base_revision, changes, add_goals, None),
             Repair {
                 base_revision,
                 budget,
@@ -315,7 +441,7 @@ impl Session {
                     base.build.clone(),
                     base.report.clone(),
                 )?;
-                Ok(self.stage(base.policy.clone(), result))
+                Ok(self.stage(base.policy.clone(), result, None))
             }
             Discard { candidate_revision } => {
                 self.pending(&candidate_revision)?;
@@ -333,28 +459,164 @@ impl Session {
                 if policy.needs_review() {
                     return Err("external visual review required".into());
                 }
+                let mut migration = BindingMigration::new(
+                    self.bindings.as_ref(),
+                    &draft.changes,
+                    &draft.form_traces,
+                )?;
                 let (replay, build) =
-                    policy.revalidate(&base.source, &base.report, &draft.changes)?;
+                    policy.revalidate(&base.source, &base.report, &draft.changes, |i, mid| {
+                        migration.observe(i, mid)
+                    })?;
                 if replay.revision != candidate_revision
                     || replay.policy_id != draft.version.report.policy_id
                     || replay.artifacts != draft.version.report.artifacts
                 {
                     return Err("candidate failed independent replay".into());
                 }
+                let next_bindings = migration.finish(
+                    &base.source,
+                    || Ok(&base.build),
+                    &draft.version.source,
+                    &build,
+                )?;
+                let identity_id = next_bindings.as_ref().map(Bindings::id).transpose()?;
                 let mut next = self.draft.take().ok_or("missing candidate")?.version;
                 next.report = replay;
                 next.build = build;
-                let output = next.summary();
+                let mut output = next.summary();
+                if let Some(id) = identity_id {
+                    output.result["identity_id"] = json!(id);
+                }
                 self.active = Some(next);
+                self.bindings = next_bindings;
+                self.can_restore_identity = false;
                 Ok(output)
+            }
+            IdentityDraft(request) => {
+                let base = self.base(&request.base_revision)?;
+                let draft = self.pending(&request.candidate_revision)?;
+                Ok(Output::report(request.inspect(
+                    &base.source,
+                    &draft.version.policy,
+                    &draft.changes,
+                    &base.build,
+                    (&draft.version.report, draft.eligibility.is_ok()),
+                    &draft.form_traces,
+                )?))
+            }
+            SaveIdentity {
+                base_revision,
+                name,
+                table,
+            } => {
+                let base = self.base(&base_revision)?;
+                let mut next = self
+                    .bindings
+                    .clone()
+                    .unwrap_or_else(|| Bindings::new(&base.source, &base.build));
+                next.save(name, *table, &base.source, &base.build)?;
+                let output = Self::identity_output(base, Some(&next))?;
+                self.bindings = Some(next);
+                self.can_restore_identity = false;
+                Ok(output)
+            }
+            IdentityPartition {
+                base_revision,
+                identity_id,
+                target,
+                groups,
+            } => {
+                let base = self.base(&base_revision)?;
+                let mut next = self
+                    .bindings
+                    .clone()
+                    .ok_or("no accepted identity bindings exist for this revision")?;
+                next.partition(&identity_id, &target, &groups, &base.source, &base.build)?;
+                let output = Self::identity_output(base, Some(&next))?;
+                self.bindings = Some(next);
+                self.can_restore_identity = false;
+                Ok(output)
+            }
+            RestoreIdentity {
+                base_revision,
+                identity_id,
+                bindings,
+            } => {
+                let base = self.base(&base_revision)?;
+                if !self.can_restore_identity {
+                    return Err(
+                        "identity bindings can only be restored on a freshly opened source".into(),
+                    );
+                }
+                if bindings.id()? != identity_id {
+                    return Err("identity_id does not match bindings digest".into());
+                }
+                bindings.validate(&base.source, &base.build)?;
+                let output = Self::identity_output(base, Some(bindings.as_ref()))?;
+                self.bindings = Some(*bindings);
+                self.can_restore_identity = false;
+                Ok(output)
+            }
+            IdentityBindings { revision } => {
+                let base = self.base(&revision)?;
+                Self::identity_output(base, self.bindings.as_ref())
+            }
+            IdentityCatalog { revision, target } => {
+                let base = self.base(&revision)?;
+                let value = match target.as_ref() {
+                    Some(target) => crate::identity::inspect_target(
+                        &base.source,
+                        &base.build,
+                        self.bindings.as_ref(),
+                        target,
+                    )?,
+                    None => crate::identity::catalog(
+                        &base.source.entity_id,
+                        base.build.revision(),
+                        self.bindings.as_ref(),
+                    )?,
+                };
+                Ok(Output::report(value))
+            }
+            IdentityTrial {
+                base_revision,
+                identity_id,
+                target,
+                edit,
+                add_goals,
+            } => {
+                let base = self.base(&base_revision)?;
+                let (changes, identity_summary, form_traces) = crate::identity::plan_edit(
+                    &base.source,
+                    &base.build,
+                    self.bindings.as_ref(),
+                    &identity_id,
+                    &target,
+                    &edit,
+                )?;
+                let mut staged =
+                    self.stage_changes(&base_revision, changes, add_goals, Some(form_traces))?;
+                staged.result["identity_summary"] = identity_summary;
+                Ok(staged)
             }
             Export { revision } => {
                 let v = self.version(&revision)?;
                 let archive = v.build.archive(&v.source)?;
+                let identity_id = self
+                    .bindings
+                    .as_ref()
+                    .filter(|bindings| bindings.revision == revision)
+                    .map(Bindings::id)
+                    .transpose()?;
+                let mut result = json!({"revision":revision,"schema_version":v.source.schema_version,
+                "capabilities":super::capabilities(),"policy":v.policy,"checks":v.report,"build":archive.report,
+                "requires_visual_review":v.policy.needs_review()});
+                if let Some(id) = identity_id {
+                    result["identity_id"] = json!(id);
+                }
                 Ok(Output {
-                    result: json!({"revision":revision,"schema_version":v.source.schema_version,
-                    "capabilities":super::capabilities(),"policy":v.policy,"checks":v.report,"build":archive.report,
-                    "requires_visual_review":v.policy.needs_review()}),
+                    result,
                     files: archive.files,
                 })
             }
@@ -431,7 +693,7 @@ impl Session {
                 )?;
                 let needs_handoff = base.policy.needs_review();
                 let audit = serde_json::to_value(&audit).map_err(|e| e.to_string())?;
-                let mut staged = self.stage(base.policy.clone(), (trial, build));
+                let mut staged = self.stage(base.policy.clone(), (trial, build), None);
                 staged.result["calibration_audit"] = audit;
                 staged.result["handoff_required"] = json!(needs_handoff);
                 if needs_handoff {

@@ -47,7 +47,7 @@ impl Marker {
 }
 
 impl Particle {
-    fn resolve(&self, map: &PartMap) -> Result<usize, String> {
+    pub(crate) fn resolve(&self, map: &PartMap) -> Result<usize, String> {
         let patch = match self {
             Self::Point { patch, .. } | Self::Sample { patch, .. } => patch,
         };
@@ -150,7 +150,7 @@ pub(crate) fn matrix(asset: &SurfelAsset, index: usize, mats: &[Mat4]) -> Result
     Ok(result)
 }
 
-fn weights(
+pub(crate) fn weights(
     asset: &SurfelAsset,
     index: usize,
     rig: &RigTemplate,
@@ -176,14 +176,40 @@ fn weights(
     Ok(weights)
 }
 
-pub(super) fn locate(
-    world: &VoxletWorldBundle,
+/// One evaluated part shared between single-marker traces and batched queries.
+/// A missing draw is distinct from an absent source address.
+pub(crate) struct PartPose<'a> {
+    pub rig: &'a RigTemplate,
+    pub bone: Mat4,
+    pub hidden: bool,
+    pub draw: Option<Draw<'a>>,
+}
+
+pub(crate) struct Draw<'a> {
+    pub asset: &'a SurfelAsset,
+    pub morph_weights: &'a [f32],
+    pub has_weight_ramp: bool,
+    mats: Vec<Mat4>,
+}
+
+impl Draw<'_> {
+    /// Position uses fixed packed influences. The ramp is a tangent correction.
+    pub(crate) fn local_and_matrix(&self, index: usize) -> Result<(Vec3, Mat4), String> {
+        let (local, _, _) = self
+            .asset
+            .eval_local_morphed(index, self.morph_weights)
+            .ok_or("missing morphed point")?;
+        Ok((Vec3::from(local), matrix(self.asset, index, &self.mats)?))
+    }
+}
+
+pub(crate) fn evaluate_part<'a>(
+    world: &'a VoxletWorldBundle,
     map: &PartMap,
-    frame: &ObservedFrame,
+    frame: &'a ObservedFrame,
     pose: &ActorPose,
-    marker: &Marker,
-) -> Result<Location, String> {
-    let part = &marker.part;
+    part: &str,
+) -> Result<PartPose<'a>, String> {
     let rig = world
         .rigs
         .iter()
@@ -192,35 +218,33 @@ pub(super) fn locate(
     let i = rig
         .bones
         .iter()
-        .position(|b| b.id == *part)
+        .position(|b| b.id == part)
         .ok_or("missing bone")?;
     let bone = *pose.bones.get(i).ok_or("missing evaluated pose")?;
-    let local = match &marker.anchor {
-        Some(id) => map
-            .anchors
-            .get(id)
-            .copied()
-            .ok_or_else(|| format!("missing anchor {part}/{id}"))?,
-        None => [0.; 3],
+    let mut result = PartPose {
+        rig,
+        bone,
+        hidden: pose.hidden_bones.contains(&i),
+        draw: None,
     };
-    let mut position = bone.transform_point3(Vec3::from(local));
-    let mut count = 0;
-    let mut influences = None;
     if let Some(id) = &map.surfel_id {
         let draws = frame
             .frame
             .surfel_instances
             .get(pose.surfels.clone())
             .ok_or("invalid draw range")?;
-        let inst = draws
-            .iter()
-            .find(|draw| {
-                world
-                    .surfels
-                    .get(draw.surfel_index as usize)
-                    .is_some_and(|s| s.id == *id)
-            })
-            .ok_or_else(|| format!("{part}: no particle draw"))?;
+        let mut matching = draws.iter().filter(|draw| {
+            world
+                .surfels
+                .get(draw.surfel_index as usize)
+                .is_some_and(|s| s.id == *id)
+        });
+        let Some(inst) = matching.next() else {
+            return Ok(result);
+        };
+        if matching.next().is_some() {
+            return Err(format!("{part}: ambiguous particle draw"));
+        }
         let asset = &world.surfels[inst.surfel_index as usize];
         let mats = matrices(frame, inst, pose, asset, map)?;
         if let Some(skin) = &asset.skin {
@@ -246,22 +270,57 @@ pub(super) fn locate(
         } else if mats.first() != Some(&bone) {
             return Err(format!("{part}: wrong rigid binding"));
         }
+        let w_off = inst.morph_weight_offset as usize;
+        let w_end = w_off.saturating_add(inst.morph_weight_count as usize);
+        let morph_weights = frame
+            .frame
+            .surfel_morph_weights
+            .get(w_off..w_end)
+            .ok_or("invalid particle morph weight range")?;
+        if morph_weights.len() != asset.morph_table.as_ref().map_or(0, |t| t.targets.len()) {
+            return Err("inconsistent particle morph count".into());
+        }
+        result.draw = Some(Draw {
+            asset,
+            morph_weights,
+            has_weight_ramp: inst.weight_ramp != Vec4::ZERO,
+            mats,
+        });
+    }
+    Ok(result)
+}
+
+pub(super) fn locate(
+    world: &VoxletWorldBundle,
+    map: &PartMap,
+    frame: &ObservedFrame,
+    pose: &ActorPose,
+    marker: &Marker,
+) -> Result<Location, String> {
+    let part = &marker.part;
+    let local = match &marker.anchor {
+        Some(id) => map
+            .anchors
+            .get(id)
+            .copied()
+            .ok_or_else(|| format!("missing anchor {part}/{id}"))?,
+        None => [0.; 3],
+    };
+    let evaluated = evaluate_part(world, map, frame, pose, part)?;
+    let bone = evaluated.bone;
+    let mut position = bone.transform_point3(Vec3::from(local));
+    let mut count = 0;
+    let mut influences = None;
+    if let Some(draw) = evaluated.draw {
         if let Some(particle) = &marker.particle {
             let idx = particle.resolve(map)?;
-            let w_off = inst.morph_weight_offset as usize;
-            let w_end = w_off.saturating_add(inst.morph_weight_count as usize);
-            let morph_weights = frame
-                .frame
-                .surfel_morph_weights
-                .get(w_off..w_end)
-                .unwrap_or(&[]);
-            let (local_pos, _, _) = asset
-                .eval_local_morphed(idx, morph_weights)
-                .ok_or("missing morphed point")?;
-            position = matrix(asset, idx, &mats)?.transform_point3(Vec3::from(local_pos));
-            influences = Some(weights(asset, idx, rig, part)?);
+            let (local, transform) = draw.local_and_matrix(idx)?;
+            position = transform.transform_point3(local);
+            influences = Some(weights(draw.asset, idx, evaluated.rig, part)?);
         }
-        count = asset.point_count();
+        count = draw.asset.point_count();
+    } else if map.surfel_id.is_some() {
+        return Err(format!("{part}: no particle draw"));
     } else if marker.particle.is_some() {
         return Err(format!("{part}: no particle asset"));
     }

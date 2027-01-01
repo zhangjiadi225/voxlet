@@ -3,6 +3,7 @@
 mod session;
 use crate::{
     guard::{Mutation, Policy, Trial},
+    identity::{suggest_import, ImportRegion},
     query::Query,
     scene::{Cast, Inspection, Perform, Scene},
 };
@@ -19,7 +20,18 @@ use voxlet_compiler::{
 pub fn capabilities() -> Value {
     json!({
         "source_versions": [AUTHORING_VERSION],
-        "appearance_ops": ["edit_drawing", "recolor_patch"],
+        "shape_math": crate::shape_math::KINDS,
+        "shape_trial": crate::shape_math::EDIT_KINDS,
+        "identity": ["grid", "groups"],
+        "identity_migration": ["edits", "reimport"],
+        "identity_draft": true,
+        "identity_form_coverage": true,
+        "identity_form_nearest": true,
+        "identity_import": true,
+        "identity_partition": true,
+        "identity_persistence": true,
+        "identity_trial": ["paint", "deform", "flow", "adapt", "coordinate", "relay"],
+        "appearance_ops": ["edit_drawing", "recolor_patch", "paint_cells"],
         "key_ops": [
             "insert_key",
             "update_key",
@@ -46,12 +58,22 @@ pub fn capabilities() -> Value {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    /// Geometry from caller-supplied observations, before creating a document.
+    ShapeMath { task: Box<crate::shape_math::Task> },
     Split {
         entity_id: String,
         #[serde(default)]
         license: String,
         size: [u32; 2],
         input: LayerInput,
+    },
+    IdentityImport {
+        entity_id: String,
+        #[serde(default)]
+        license: String,
+        size: [u32; 2],
+        input: LayerInput,
+        regions: Vec<ImportRegion>,
     },
     SpritePlan {
         size: [u32; 2],
@@ -123,6 +145,7 @@ impl Output {
 impl Request {
     pub fn run(self) -> Result<Output, String> {
         match self {
+            Self::ShapeMath { task } => Ok(Output::report(json!({"evidence":task.geometry()?}))),
             Self::Split {
                 entity_id,
                 license,
@@ -134,6 +157,26 @@ impl Request {
                     json!({"canvas":split.canvas,"source_point_counts":split.source_point_counts(),
                     "partial_alpha":split.partial_alpha,"candidate":split.candidate}),
                 ))
+            }
+            Self::IdentityImport {
+                entity_id,
+                license,
+                size,
+                input,
+                regions,
+            } => {
+                let import = input.from_hex_identity(entity_id, license, size)?;
+                let identity_import = suggest_import(&import, &regions)?;
+                let split = import.into_split();
+                let revision = split.candidate.revision()?;
+                Ok(Output::report(json!({
+                    "canvas": split.canvas,
+                    "source_point_counts": split.source_point_counts(),
+                    "partial_alpha": split.partial_alpha,
+                    "revision": revision,
+                    "candidate": split.candidate,
+                    "identity_import": identity_import,
+                })))
             }
             Self::SpritePlan {
                 size,

@@ -49,7 +49,7 @@ pub(super) fn extend_edits(schema: &mut Value) {
     operations.extend([json!("edit_drawing"), json!("recolor_patch")]);
     let rules = schema["allOf"].as_array_mut().unwrap();
     rules.push(json!({"if":{"properties":{"op":{"const":"edit_drawing"}}},"then":{
-        "description":"Live layer only. Copy one held drawing at a named action beat to a fresh tile. Read expected_tile from the current layer keys and frames. Loop endpoints stay paired. Source RGB edits preserve alpha.",
+        "description":"Live layer only. Copy a held drawing or use __rest at beat 0 for the static source. Existing named actions retain their old drawings on a rest edit. Read expected_tile from layer keys and frames. Loop endpoints stay paired. Source RGB edits preserve alpha.",
         "required":["op","part","action","beat","expected_tile","tile","change"],"additionalProperties":false,
         "properties":{"op":{"const":"edit_drawing"},"part":id,"action":id,"beat":{"type":"integer","minimum":0},
             "expected_tile":id,"tile":id,"change":{"oneOf":[

@@ -8,6 +8,7 @@ use std::{
 };
 use voxlet_authoring::{
     guard::Policy,
+    identity::NamedTarget,
     query::Query,
     repository::{catalog::Search, Command, Index},
 };
@@ -74,7 +75,7 @@ pub fn dispatch(
         if request["mode"] == "compose" {
             return super::scene::compose(path, request);
         }
-        if request["mode"] == "split" {
+        if matches!(request["mode"].as_str(), Some("split" | "identity_import")) {
             return super::split::create(path, request);
         }
         if request["mode"] == "adopt" {
@@ -118,10 +119,10 @@ pub fn dispatch(
         let command: Command = serde_json::from_value(request).map_err(|e| e.to_string())?;
         let (entry, work) = Index::apply_with_work(path, &command)?;
         let index = Index::open(path)?;
-        let result = if entry.trial.is_some() {
-            Some(index.trial_result(path, &command.operation_id)?)
+        let summary = if entry.trial.is_some() {
+            index.trial_summary(path, &command.operation_id)?
         } else {
-            None
+            Default::default()
         };
         let current = index.current(path)?;
         let is_draft = entry.state == voxlet_authoring::repository::State::Draft;
@@ -134,20 +135,50 @@ pub fn dispatch(
         let mut response = json!({"operation_id":command.operation_id,"entry":entry,
             "schema_version":current.build.schema_version,"candidate_schema_version":is_draft.then_some(snapshot.build.schema_version),
             "configured":!policy.rules.is_empty(),"checks_passed":snapshot.report.passed(),"approved_actions":current.approved_actions(),
-            "work":work,"trial_work":result.as_ref().map(|t|&t["work"]),"tracks":result.as_ref().map(|t|&t["tracks"]),
-            "active_revision":current.report.revision,"stop":result.as_ref().map(|v|&v["stop"]),
-            "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":policy.needs_review()});
+            "work":work,"active_revision":current.report.revision,"active_generation":index.repository.history.len(),"visual_review":policy.needs_review()});
+        response["trial_work"] = summary.work;
+        response["tracks"] = summary.tracks;
+        response["stop"] = summary.stop;
+        response["attempts"] = summary.attempts;
         if let Some(revision) = current.calibration_revision.as_ref() {
             response["calibration_revision"] = json!(revision);
         }
-        for key in ["joint_impacts", "calibration_audit"] {
-            if let Some(value) = result.as_ref().and_then(|trial| trial.get(key)) {
-                response[key] = value.clone();
+        for (key, value) in [
+            ("joint_impacts", summary.joint_impacts),
+            ("calibration_audit", summary.calibration_audit),
+            ("shape_summary", summary.shape_summary),
+            ("identity_summary", summary.identity_summary),
+        ] {
+            if let Some(value) = value {
+                response[key] = value;
             }
         }
         return Ok(response);
     }
     let mut request = request;
+    // Guard identity_catalog before any field stripping so unknown keys like `map` are rejected.
+    if request["op"] == "identity_catalog" {
+        if draft.is_some() {
+            return Err("identity_catalog reads saved history without a draft".into());
+        }
+        let obj = request
+            .as_object()
+            .ok_or("identity_catalog expects a JSON object")?;
+        let target = match obj.len() {
+            1 => None,
+            2 => {
+                let raw = obj
+                    .get("target")
+                    .ok_or("identity_catalog takes only op and optional target")?;
+                Some(
+                    serde_json::from_value::<NamedTarget>(raw.clone())
+                        .map_err(|e| e.to_string())?,
+                )
+            }
+            _ => return Err("identity_catalog takes only op and optional target".into()),
+        };
+        return Index::identity_catalog(path, target.as_ref());
+    }
     let map = if request["op"] == "probe_region" {
         match request.as_object_mut().and_then(|q| q.remove("map")) {
             None => false,
@@ -158,6 +189,20 @@ pub fn dispatch(
         false
     };
     let op = request["op"].as_str().ok_or("missing query op")?;
+    if op == "shape_math" && path == Path::new("-") {
+        let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
+        let Query::ShapeMath {
+            task,
+            revision: None,
+        } = query
+        else {
+            return Err("standalone geometry takes no revision".into());
+        };
+        if draft.is_some() {
+            return Err("standalone geometry takes no draft".into());
+        }
+        return Ok(json!({"evidence":task.geometry()?}));
+    }
     if matches!(op, "preview_cpu" | "budget") {
         return super::preview::inspect(path, request, draft);
     }
@@ -266,6 +311,39 @@ pub fn dispatch(
                 .map_err(|e| e.to_string())?;
         return Ok(json!(filter.scan(path)?));
     }
+    if op == "identity_draft" {
+        let id = draft.ok_or("identity_draft requires a pending entity draft")?;
+        request
+            .as_object_mut()
+            .ok_or("expected an identity request")?
+            .remove("op");
+        let input = serde_json::from_value(request).map_err(|e| e.to_string())?;
+        return Index::identity_draft(path, id, &input);
+    }
+    if op == "identity_bindings" {
+        if draft.is_some() {
+            return Err("identity_bindings reads saved history without a draft".into());
+        }
+        let obj = request
+            .as_object()
+            .ok_or("identity_bindings expects a JSON object")?;
+        let generation = match obj.len() {
+            1 => None,
+            2 => {
+                let raw = obj
+                    .get("generation")
+                    .ok_or("identity_bindings takes only op and optional generation")?;
+                let n = raw
+                    .as_u64()
+                    .and_then(|v| usize::try_from(v).ok())
+                    .filter(|&v| v >= 1)
+                    .ok_or("generation must be a 1-based positive integer")?;
+                Some(n)
+            }
+            _ => return Err("identity_bindings takes only op and optional generation".into()),
+        };
+        return Index::identity_bindings(path, generation);
+    }
     if op == "trial" {
         return Index::open(path)?.trial_result(
             path,
@@ -282,6 +360,7 @@ pub fn dispatch(
         let current = index.current(path)?;
         return Ok(
             json!({"capabilities":voxlet_authoring::portable::capabilities(),"active_revision":current.report.revision,
+                "generation":index.repository.history.len(),
                 "calibration_revision":current.calibration_revision,"history":index.repository.history,"operations":index.repository.operations}),
         );
     }
