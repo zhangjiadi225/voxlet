@@ -1,7 +1,7 @@
 """Generic CLI entrypoint for assembling and validating `.vxrig` particle rigs.
 
 Usage:
-    python3 scripts/authoring/rig ASSETS --out X.vxrig [--voxlet voxlet] [--motion PATH/motion.json]
+    python3 scripts/authoring/rig ASSETS --out X.vxrig [--voxlet voxlet] [--motion PATH/motion.json | --recipe PATH/recipe.json]
 """
 
 from __future__ import annotations
@@ -29,6 +29,36 @@ def _load_builders() -> tuple[Callable[..., tuple], Callable[..., tuple[bytes, b
         from layers import load_layers
         from motion import encode_motion
     return load_layers, encode_motion
+
+
+def _assemble_from_recipe(
+    recipe_path: Path,
+    assets_dir: Path,
+    load_layers: Callable[..., tuple],
+    used_paths: list[Path],
+) -> tuple[int, int, bytes, bytes, bytes, bytes]:
+    """Lazily compile `--recipe` and serialize/budget-check its motion payload."""
+    try:
+        if __package__:
+            from .motion import encode_compiled_motion
+            from .recipe import compile_recipe
+        else:
+            from motion import encode_compiled_motion
+            from recipe import compile_recipe
+        asset, width, height, parts, rgba_bytes, owners_bytes, spec, motion_payload = (
+            compile_recipe(recipe_path, assets_dir, load_layers, used_paths)
+        )
+    except ModuleNotFoundError as exc:
+        if exc.name == "scipy" or (exc.name and exc.name.startswith("scipy.")):
+            raise RuntimeError(
+                "--recipe requires SciPy, which is not installed. "
+                "Install it with: python3 -m pip install scipy"
+            ) from None
+        raise
+    spec_json, motion_payload = encode_compiled_motion(
+        spec, motion_payload, asset, width, height, parts
+    )
+    return width, height, rgba_bytes, owners_bytes, spec_json, motion_payload
 
 
 def _check_target_regular_or_absent(path: Path) -> None:
@@ -95,8 +125,11 @@ def build_rig(
     out_path: Path,
     voxlet_cmd: str = "voxlet",
     motion_path: Optional[Path] = None,
+    recipe_path: Optional[Path] = None,
 ) -> Path:
     """Assemble, validate via `voxlet check`, and atomically write a `.vxrig` file."""
+    if motion_path is not None and recipe_path is not None:
+        raise ValueError("--motion and --recipe are mutually exclusive")
     if not isinstance(voxlet_cmd, str) or not voxlet_cmd.strip():
         raise ValueError("--voxlet must be a non-empty command or path")
     if not str(out_path) or out_path.name in ("", ".", ".."):
@@ -114,6 +147,8 @@ def build_rig(
     ]
     if motion_path is not None:
         initial_protected.append(motion_path.resolve(strict=False))
+    if recipe_path is not None:
+        initial_protected.append(recipe_path.resolve(strict=False))
     voxlet_resolved = _resolve_voxlet_path(voxlet_cmd)
     if voxlet_resolved is not None:
         initial_protected.append(voxlet_resolved)
@@ -121,9 +156,18 @@ def build_rig(
 
     load_layers, encode_motion = _load_builders()
     used_paths: list[Path] = []
-    asset, width, height, parts, rgba_bytes, owners_bytes = load_layers(
-        assets_dir, used_paths=used_paths
-    )
+    if recipe_path is not None:
+        width, height, rgba_bytes, owners_bytes, spec_json, motion_payload = (
+            _assemble_from_recipe(recipe_path, assets_dir, load_layers, used_paths)
+        )
+    else:
+        asset, width, height, parts, rgba_bytes, owners_bytes = load_layers(
+            assets_dir, used_paths=used_paths
+        )
+        spec_json, motion_payload = encode_motion(
+            motion_path, asset, width, height, parts, used_paths=used_paths
+        )
+
     if len(rgba_bytes) != width * height * 4:
         raise ValueError(
             f"RGBA payload length mismatch: expected {width * height * 4}, got {len(rgba_bytes)}"
@@ -132,10 +176,6 @@ def build_rig(
         raise ValueError(
             f"Owners payload length mismatch: expected {width * height * 2}, got {len(owners_bytes)}"
         )
-
-    spec_json, motion_payload = encode_motion(
-        motion_path, asset, width, height, parts, used_paths=used_paths
-    )
     _ensure_no_collision(target, used_paths)
 
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -180,14 +220,17 @@ def build_rig(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Assemble a .vxrig particle rig from layered 2D assets and optional "
-            "motion data, verify it with `voxlet check`, and write it atomically."
+            "Assemble a .vxrig particle rig from 2D assets and optional "
+            "motion or recipe data, verify it with `voxlet check`, and write it atomically."
         )
     )
     parser.add_argument(
         "assets",
         type=Path,
-        help="Input assets directory containing source.png, manifest.json, and layer PNGs.",
+        help=(
+            "Input assets directory containing source.png (plus manifest.json and layer PNGs "
+            "unless --recipe defines parts)."
+        ),
     )
     parser.add_argument("--out", "-o", required=True, type=Path, help="Output .vxrig file path.")
     parser.add_argument(
@@ -195,11 +238,18 @@ def _build_parser() -> argparse.ArgumentParser:
         default="voxlet",
         help="Path or command name for the voxlet CLI binary (default: voxlet).",
     )
-    parser.add_argument(
+    source_group = parser.add_mutually_exclusive_group()
+    source_group.add_argument(
         "--motion",
         type=Path,
         default=None,
         help="Optional motion.json file describing motion spec and binary payload.",
+    )
+    source_group.add_argument(
+        "--recipe",
+        type=Path,
+        default=None,
+        help="Optional recipe.json file for compiling rig layers, spec, and motion payload.",
     )
     return parser
 
@@ -212,6 +262,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             out_path=args.out,
             voxlet_cmd=args.voxlet,
             motion_path=args.motion,
+            recipe_path=args.recipe,
         )
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
