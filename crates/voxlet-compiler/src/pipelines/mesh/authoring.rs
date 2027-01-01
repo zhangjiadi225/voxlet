@@ -7,7 +7,12 @@
 //! Multi-weight skinning (>2 influences or non-parent-child pairs), morph-weight
 //! channels, or non-uniform/non-identity rest transforms are returned as
 //! `PlaybackOnly` with explicit reasons — never silently downgraded to rigid.
+//! `AuthoringMesh::static_parts` is an explicit, separate default-pose copy.
+mod static_parts;
+pub(super) mod static_pose;
+
 use super::types::{GlbAnimInterpolation, LoadedAnimatedGlb, ModelProvenance, TriangleProvenance};
+use super::MIN_SURFEL_TARGET;
 use crate::entity::{
     Action, Document, JointTrack, Part, Representation, TrsKey, AUTHORING_VERSION,
 };
@@ -17,6 +22,7 @@ use crate::pipelines::surface::{
 };
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
+pub use static_parts::{StaticInventory, StaticNode, StaticPart};
 use std::collections::{BTreeMap, BTreeSet};
 use voxlet_format::{fnv1a_64, LoopMode, RigTemplate, SurfelAsset};
 
@@ -62,15 +68,17 @@ pub enum EditableImportClassification {
     },
 }
 
-// Keep the material table out of the public playback types and topology digest.
+// Keep the authoring inventory and material table out of public playback types.
 // A sampled color cannot identify a material, especially on a textured surface.
 #[derive(Default)]
-pub(super) struct MaterialPatches {
+pub(super) struct AuthoringMetadata {
     indices: BTreeMap<(usize, usize), usize>,
     names: BTreeMap<usize, String>,
+    pub(super) inventory: StaticInventory,
+    selected_nodes: BTreeSet<usize>,
 }
 
-impl MaterialPatches {
+impl AuthoringMetadata {
     pub(super) fn record(
         &mut self,
         mesh: usize,
@@ -101,20 +109,20 @@ impl MaterialPatches {
 /// The ordinary playback loaders and programmatically assembled meshes stay unchanged.
 pub struct AuthoringMesh {
     glb: LoadedAnimatedGlb,
-    patches: MaterialPatches,
+    metadata: AuthoringMetadata,
 }
 
 impl AuthoringMesh {
     pub fn from_bytes(bytes: &[u8], label: &str) -> Result<Self, CompileError> {
-        let mut patches = MaterialPatches::default();
-        let glb = super::glb::parse_animated_glb(bytes, label, Some(&mut patches))?;
-        Ok(Self { glb, patches })
+        let mut metadata = AuthoringMetadata::default();
+        let glb = super::glb::parse_animated_glb(bytes, label, Some(&mut metadata))?;
+        Ok(Self { glb, metadata })
     }
 
     pub fn from_file(path: &std::path::Path) -> Result<Self, CompileError> {
-        let mut patches = MaterialPatches::default();
-        let glb = super::glb::parse_animated_file(path, Some(&mut patches))?;
-        Ok(Self { glb, patches })
+        let mut metadata = AuthoringMetadata::default();
+        let glb = super::glb::parse_animated_file(path, Some(&mut metadata))?;
+        Ok(Self { glb, metadata })
     }
 
     pub fn classify(
@@ -130,7 +138,7 @@ impl AuthoringMesh {
             spacing,
             resolution,
             max_surfels,
-            &self.patches,
+            &self.metadata,
         )
     }
 }
@@ -157,7 +165,7 @@ pub fn classify_editable_glb_at(
         spacing,
         resolution,
         max_surfels,
-        &MaterialPatches::default(),
+        &AuthoringMetadata::default(),
     )
 }
 
@@ -167,9 +175,9 @@ fn classify(
     spacing: f32,
     resolution: u16,
     max_surfels: Option<usize>,
-    patches: &MaterialPatches,
+    metadata: &AuthoringMetadata,
 ) -> EditableImportClassification {
-    match import(id, glb, spacing, resolution, max_surfels, patches) {
+    match import(id, glb, spacing, resolution, max_surfels, metadata) {
         Ok(document) => EditableImportClassification::Editable {
             provenance: document
                 .model_provenance
@@ -195,9 +203,14 @@ fn import(
     spacing: f32,
     resolution: u16,
     max_surfels: Option<usize>,
-    patches: &MaterialPatches,
+    metadata: &AuthoringMetadata,
 ) -> Result<Document, EditableRejectionReason> {
     use EditableRejectionReason::*;
+    if !metadata.selected_nodes.is_empty() && max_surfels.is_some_and(|n| n < MIN_SURFEL_TARGET) {
+        return Err(unsupported(format!(
+            "static parts require a sampling budget of at least {MIN_SURFEL_TARGET}",
+        )));
+    }
     if glb.joints.is_empty() {
         return Err(MissingJoints);
     }
@@ -302,7 +315,23 @@ fn import(
         max_surfels,
         false,
         Some(&mut provenance),
+        Some(&metadata.selected_nodes),
     );
+    let mut tags = vec!["imported-glb".into()];
+    if !metadata.selected_nodes.is_empty() {
+        // Sampling, transparency or occlusion can remove just one instance of a
+        // grouped part. Never deliver a partially selected copy as editable.
+        let mut missing = metadata.selected_nodes.clone();
+        for sample in &provenance.samples {
+            missing.remove(&sample.tri.node_idx);
+        }
+        if !missing.is_empty() {
+            return Err(unsupported(format!(
+                "static nodes without sampled points: {missing:?}"
+            )));
+        }
+        tags.push("static-parts".into());
+    }
     if asset.points.is_empty() {
         return Err(NoTriangles);
     }
@@ -384,7 +413,7 @@ fn import(
         };
         let patch = node
             .patches
-            .entry(patches.patch(&sample.tri).into())
+            .entry(metadata.patch(&sample.tri).into())
             .or_insert_with(|| Patch {
                 center: [0.; 3],
                 rotation_deg: [0.; 3],
@@ -426,7 +455,7 @@ fn import(
         entity_id: id.into(),
         display_name: id.into(),
         license: String::new(),
-        tags: vec!["imported-glb".into()],
+        tags,
         parts,
         actions: actions(&rig, &provenance.joint_names)?,
         action_provenance: BTreeMap::new(),

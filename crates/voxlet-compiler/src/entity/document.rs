@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use voxlet_format::{LoopMode, VoxletLimits};
 
 pub const AUTHORING_VERSION: u32 = 5;
-pub const REST: &str = "__rest";
+pub const REST: &str = voxlet_format::LiveLayers::REST_CLIP;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

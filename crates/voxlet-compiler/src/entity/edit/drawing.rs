@@ -1,13 +1,15 @@
 //! Change one held drawing without changing the original tile, global frame
 //! numbers, or the independent transform clock of the animated part.
-use super::{Document, Lock, Representation};
+use super::{Action, Document, Lock, Representation, REST};
 use crate::media::storage::check_id;
-use crate::pipelines::sprite::parts::PngTile;
+use crate::pipelines::sprite::parts::{DrawingKey, LayerSource, PngTile};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DrawingEdit {
+    /// A named action beat, or __rest at beat zero for the static source.
     pub action: String,
     pub beat: usize,
     pub expected_tile: String,
@@ -71,6 +73,61 @@ impl DrawingChange {
     }
 }
 
+impl LayerSource {
+    /// Resolve the original drawing and any paired loop beat for both
+    /// proposals and replay. An unassigned drawing uses local frame zero.
+    pub fn editable_tile(
+        &self,
+        actions: &BTreeMap<String, Action>,
+        action: &str,
+        beat: usize,
+    ) -> Result<(&str, Option<usize>), String> {
+        let (frame, peer) = self.editable_frame(actions, action, beat)?;
+        let name = self.frames.get(frame).ok_or("missing drawing frame")?;
+        Ok((name, peer))
+    }
+
+    /// Cell bindings use the actual frame slot, including repeated tile names.
+    pub(super) fn editable_frame(
+        &self,
+        actions: &BTreeMap<String, Action>,
+        action: &str,
+        beat: usize,
+    ) -> Result<(usize, Option<usize>), String> {
+        if action == REST {
+            if beat != 0 {
+                return Err("rest drawing only has beat zero".into());
+            }
+            return Ok((usize::from(self.rest_frame()?), None));
+        }
+        let clip = actions.get(action).ok_or("expected a named action")?;
+        if beat >= clip.beats_ms.len() {
+            return Err("unknown beat".into());
+        }
+        let key = match self.keys.get(action) {
+            Some(keys) => *keys.get(beat).ok_or("missing drawing key")?,
+            None => Default::default(),
+        };
+        if key.hidden {
+            return Err("hidden drawing key".into());
+        }
+        Ok((usize::from(key.frame), clip.seam_peer(beat)))
+    }
+
+    fn frame_for_tile(&mut self, tile: &str) -> Result<u16, String> {
+        if let Some(index) = self.frames.iter().position(|name| name == tile) {
+            return u16::try_from(index).map_err(|_| "too many local drawings".into());
+        }
+        // u16::MAX is reserved for hidden drawings during playback.
+        let index = self.frames.len();
+        if index >= u16::MAX as usize {
+            return Err("too many local drawings".into());
+        }
+        self.frames.push(tile.to_owned());
+        Ok(index as u16)
+    }
+}
+
 impl DrawingEdit {
     pub(super) fn apply(&self, doc: &mut Document, rep: &str, part: &str) -> Result<(), String> {
         let Some(Representation::Pixels(art)) = doc.representations.get_mut(rep) else {
@@ -80,33 +137,14 @@ impl DrawingEdit {
             .live
             .as_mut()
             .ok_or("edit_drawing requires live layers")?;
-        let action = doc
-            .actions
-            .get(&self.action)
-            .ok_or("expected a named action")?;
-        if self.beat >= action.beats_ms.len() {
-            return Err("unknown beat".into());
-        }
         check_id(&self.tile).map_err(|e| e.to_string())?;
         let layer = live
             .layers
             .iter_mut()
             .find(|l| l.part == part)
             .ok_or("missing live layer")?;
-        // A layer without a drawing track holds its rest tile throughout.
-        let keys = layer
-            .keys
-            .entry(self.action.clone())
-            .or_insert_with(|| vec![Default::default(); action.beats_ms.len()]);
-        let key = keys.get(self.beat).ok_or("missing drawing key")?;
-        if key.hidden {
-            return Err("hidden drawing key".into());
-        }
-        let original = layer
-            .frames
-            .get(usize::from(key.frame))
-            .ok_or("missing drawing frame")?;
-        if original != &self.expected_tile {
+        let (original, peer) = layer.editable_tile(&doc.actions, &self.action, self.beat)?;
+        if original != self.expected_tile {
             return Err(format!("expected_tile mismatch, found {original}"));
         }
         let old = live.tiles.get(original).ok_or("missing drawing tile")?;
@@ -123,17 +161,29 @@ impl DrawingEdit {
         } else {
             live.tiles.insert(self.tile.clone(), next);
         }
-        let frame = layer
-            .frames
-            .iter()
-            .position(|name| name == &self.tile)
-            .unwrap_or_else(|| {
-                layer.frames.push(self.tile.clone());
-                layer.frames.len() - 1
-            });
-        let frame = u16::try_from(frame).map_err(|_| "too many local drawings")?;
+        let frame = layer.frame_for_tile(&self.tile)?;
+        if self.action == REST {
+            // Filling implicit holds on other actions would add a bone track
+            // to each of them and override inherited transforms on pose layers.
+            if frame == 0 {
+                layer.keys.remove(REST);
+            } else {
+                layer.keys.insert(
+                    REST.into(),
+                    vec![DrawingKey {
+                        frame,
+                        hidden: false,
+                    }],
+                );
+            }
+            return Ok(());
+        }
+        let keys = layer
+            .keys
+            .entry(self.action.clone())
+            .or_insert_with(|| vec![Default::default(); doc.actions[&self.action].beats_ms.len()]);
         keys[self.beat].frame = frame;
-        if let Some(peer) = action.seam_peer(self.beat) {
+        if let Some(peer) = peer {
             keys[peer].frame = frame;
         }
         Ok(())

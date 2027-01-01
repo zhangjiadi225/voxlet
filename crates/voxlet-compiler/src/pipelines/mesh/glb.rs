@@ -6,7 +6,7 @@ use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use image::RgbaImage;
 use serde_json::Value;
 
-use super::authoring::MaterialPatches;
+use super::authoring::{static_pose, AuthoringMetadata};
 use super::obj::load_obj_mesh;
 use super::types::{
     AlphaMode, BakedTriangle, GlbAnimChannel, GlbAnimInterpolation, GlbAnimProperty,
@@ -18,7 +18,7 @@ use crate::pack::CompileError;
 
 /// Proper +90 deg rotation around +X mapping glTF Y-up `(x, y, z)` -> Voxlet Z-up `(x, -z, y)`.
 #[inline]
-fn gltf_to_voxlet_vec(v: Vec3) -> Vec3 {
+pub(super) fn gltf_to_voxlet_vec(v: Vec3) -> Vec3 {
     Vec3::new(v.x, -v.z, v.y)
 }
 
@@ -374,15 +374,22 @@ impl<'a> GlbBufferReader<'a> {
     }
 }
 
-fn push_transformed(out: &mut Vec<BakedTriangle>, local_tris: &[SkinnedBakedTriangle], wm: Mat4) {
+fn push_transformed(
+    out: &mut Vec<BakedTriangle>,
+    local_tris: &[SkinnedBakedTriangle],
+    wm: Mat4,
+    static_normal: Option<Mat3>,
+) -> bool {
     let upper = Mat3::from_mat4(wm);
     let det = upper.determinant();
     let mirrored = det < 0.0;
-    let nmat = if det.abs() > 1e-6 {
-        upper.inverse().transpose()
-    } else {
-        Mat3::IDENTITY
-    };
+    let nmat = static_normal.unwrap_or_else(|| {
+        if det.abs() > 1e-6 {
+            upper.inverse().transpose()
+        } else {
+            Mat3::IDENTITY
+        }
+    });
     for st in local_tris {
         let tri = &st.tri;
         let p0 = gltf_to_voxlet_vec(wm.transform_point3(tri.pos[0]));
@@ -412,6 +419,7 @@ fn push_transformed(out: &mut Vec<BakedTriangle>, local_tris: &[SkinnedBakedTria
             ..tri.clone()
         });
     }
+    mirrored
 }
 
 fn push_skinned(
@@ -890,7 +898,7 @@ pub fn load_animated_glb_bytes(
 pub(super) fn parse_animated_glb(
     bytes: &[u8],
     label: &str,
-    mut patches: Option<&mut MaterialPatches>,
+    mut metadata: Option<&mut AuthoringMetadata>,
 ) -> Result<LoadedAnimatedGlb, CompileError> {
     if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
         return Err(CompileError::Import {
@@ -965,6 +973,7 @@ pub(super) fn parse_animated_glb(
     let mesh_count = doc["meshes"].as_array().map(|a| a.len()).unwrap_or(0);
     let mut all_prim_candidates: Vec<PrimCandidate> = Vec::new();
     let mut mesh_prims: Vec<Vec<SkinnedBakedTriangle>> = vec![Vec::new(); mesh_count];
+    let mut incomplete_attributes = HashMap::new();
     if let Some(meshes) = doc["meshes"].as_array() {
         for (mesh_idx, mesh) in meshes.iter().enumerate() {
             let Some(prims) = mesh["primitives"].as_array() else {
@@ -996,6 +1005,26 @@ pub(super) fn parse_animated_glb(
                     .as_u64()
                     .map(|v| reader.read_f32_vec4(v as usize))
                     .unwrap_or_default();
+                if metadata.is_some() {
+                    // The playback reader may stop at a truncated buffer view
+                    // and fill missing corners with defaults. Refuse to bind them.
+                    let expected =
+                        doc["accessors"][pos_acc]["count"].as_u64().unwrap_or(0) as usize;
+                    for (attr, decoded) in [
+                        ("POSITION", pos.len()),
+                        ("NORMAL", norm.len()),
+                        ("TEXCOORD_0", uv.len()),
+                        ("COLOR_0", color_attr.len()),
+                        ("JOINTS_0", joints_attr.len()),
+                        ("WEIGHTS_0", weights_attr.len()),
+                    ] {
+                        if prim["attributes"].get(attr).is_some() && decoded != expected {
+                            incomplete_attributes
+                                .entry(mesh_idx)
+                                .or_insert_with(|| format!("incomplete {attr} data"));
+                        }
+                    }
+                }
                 let indices: Vec<usize> = prim["indices"]
                     .as_u64()
                     .map(|v| reader.read_indices(v as usize))
@@ -1028,7 +1057,7 @@ pub(super) fn parse_animated_glb(
 
                 if let Some(mi) = prim["material"].as_u64().map(|v| v as usize) {
                     if let Some(mat) = doc["materials"].as_array().and_then(|m| m.get(mi)) {
-                        if let Some(map) = patches.as_deref_mut() {
+                        if let Some(map) = metadata.as_deref_mut() {
                             map.record(mesh_idx, prim_idx, mi, mat["name"].as_str());
                         }
                         // glTF 2.0 default baseColorFactor is [1, 1, 1, 1] when a material is bound.
@@ -1273,11 +1302,11 @@ pub(super) fn parse_animated_glb(
 
         let mut stack: Vec<(usize, Mat4)> = Vec::new();
         let active_scene = doc["scene"].as_u64().unwrap_or(0) as usize;
-        if let Some(roots) = doc["scenes"]
+        let roots = doc["scenes"]
             .as_array()
             .and_then(|s| s.get(active_scene))
-            .and_then(|sc| sc["nodes"].as_array())
-        {
+            .and_then(|sc| sc["nodes"].as_array());
+        if let Some(roots) = roots {
             for r in roots {
                 if let Some(ni) = r.as_u64().map(|v| v as usize) {
                     if ni < nodes.len() {
@@ -1334,6 +1363,12 @@ pub(super) fn parse_animated_glb(
         let mut skin_visit_order: Vec<usize> = Vec::new();
         let mut mesh_bindings: Vec<MeshBinding> = Vec::new();
         let mut has_skinned_mesh = false;
+        // Playback falls back to every root when a scene omits its nodes.
+        // A declared empty or invalid scene grants no static-copy selections.
+        let mut inventory = metadata.as_deref_mut().filter(|_| {
+            roots.is_some() || (doc.get("scenes").is_none() && doc.get("scene").is_none())
+        });
+        let capture_inventory = inventory.is_some();
 
         for (ni, node) in nodes.iter().enumerate() {
             if !visited[ni] {
@@ -1342,7 +1377,19 @@ pub(super) fn parse_animated_glb(
             let Some(mi) = node["mesh"].as_u64().map(|v| v as usize) else {
                 continue;
             };
+            let start = triangles.len();
+            let mut record = |out: &mut Vec<BakedTriangle>, mirrored, problem| {
+                if let Some(data) = inventory.as_deref_mut() {
+                    let problem = incomplete_attributes
+                        .get(&mi)
+                        .map(String::as_str)
+                        .or(problem);
+                    data.inventory
+                        .record_node(&doc, ni, mi, &mut out[start..], mirrored, problem);
+                }
+            };
             let Some(local_tris) = mesh_prims.get(mi) else {
+                record(&mut triangles, false, Some("missing mesh"));
                 continue;
             };
             if let Some(si) = node["skin"].as_u64().map(|v| v as usize) {
@@ -1378,6 +1425,19 @@ pub(super) fn parse_animated_glb(
                             })
                             .collect();
                         push_skinned(&mut triangles, local_tris, &joint_mats);
+                        if capture_inventory {
+                            let problem = static_pose::prepare_skin(
+                                &doc,
+                                skin,
+                                parsed.ibms.len(),
+                                &visited,
+                                local_tris,
+                                &mut triangles[start..],
+                                &joint_mats,
+                            )
+                            .err();
+                            record(&mut triangles, false, problem);
+                        }
                         has_skinned_mesh = true;
                         mesh_bindings.push(MeshBinding::Skinned {
                             node_idx: ni,
@@ -1388,7 +1448,20 @@ pub(super) fn parse_animated_glb(
                     }
                 }
             }
-            push_transformed(&mut triangles, local_tris, node_worlds[ni]);
+            let normal = if capture_inventory {
+                static_pose::normal_matrix(node_worlds[ni]).map(|(matrix, _)| matrix)
+            } else {
+                None
+            };
+            let mirrored = push_transformed(&mut triangles, local_tris, node_worlds[ni], normal);
+            let problem = if node.get("skin").is_some() {
+                Some("missing skin or joints")
+            } else if normal.is_none() {
+                Some("singular node transform")
+            } else {
+                None
+            };
+            record(&mut triangles, mirrored, problem);
             mesh_bindings.push(MeshBinding::Rigid {
                 node_idx: ni,
                 mesh_idx: mi,
@@ -1588,7 +1661,7 @@ pub(super) fn parse_animated_glb(
         }
     } else {
         for local_tris in &mesh_prims {
-            push_transformed(&mut triangles, local_tris, Mat4::IDENTITY);
+            push_transformed(&mut triangles, local_tris, Mat4::IDENTITY, None);
         }
     }
 
@@ -1596,6 +1669,9 @@ pub(super) fn parse_animated_glb(
         parse_animations(&doc, &reader, &joint_node_set, &anim_adjusts);
     let source_content_id = format!("{:016x}", voxlet_format::fnv1a_64(bytes));
 
+    if let Some(data) = metadata {
+        data.inventory.describe(&doc, &source_content_id);
+    }
     Ok(LoadedAnimatedGlb {
         base_mesh: LoadedMesh {
             triangles,
@@ -1636,22 +1712,28 @@ pub fn load_animated_glb_file(path: &Path) -> Result<LoadedAnimatedGlb, CompileE
 
 pub(super) fn parse_animated_file(
     path: &Path,
-    patches: Option<&mut MaterialPatches>,
+    metadata: Option<&mut AuthoringMetadata>,
 ) -> Result<LoadedAnimatedGlb, CompileError> {
     let bytes = fs::read(path).map_err(|e| CompileError::Io {
         path: path.display().to_string(),
         message: e.to_string(),
     })?;
     if bytes.starts_with(b"glTF") {
-        parse_animated_glb(&bytes, &path.display().to_string(), patches)
+        parse_animated_glb(&bytes, &path.display().to_string(), metadata)
     } else {
         let base_mesh = load_obj_mesh(path)?;
+        let source_content_id = format!("{:016x}", voxlet_format::fnv1a_64(&bytes));
+        if let Some(data) = metadata {
+            data.inventory
+                .source_content_id
+                .clone_from(&source_content_id);
+        }
         Ok(LoadedAnimatedGlb {
             base_mesh,
             skinned_tris: Vec::new(),
             joints: Vec::new(),
             animations: Vec::new(),
-            source_content_id: format!("{:016x}", voxlet_format::fnv1a_64(&bytes)),
+            source_content_id,
             unsupported_channels: Vec::new(),
         })
     }

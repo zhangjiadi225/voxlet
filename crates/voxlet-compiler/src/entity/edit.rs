@@ -1,18 +1,22 @@
 //! Typed, copy-on-write edits. All target IDs are relative to a validated source revision.
+mod cells;
 mod drawing;
+mod topology;
 pub use drawing::{DrawingChange, DrawingEdit};
 
 use super::{
     Action, Document, DriverInputSpec, DriverSpec, JointEdit, Lock, PoseKey, Representation,
     SourceMap, REST,
 };
+use crate::media::storage;
 use crate::pipelines::sprite::parse_hex_rgba;
 use crate::pipelines::sprite::parts::{Layer, LayerKey};
 use crate::pipelines::surface::{
-    Effect, JointBinding, OrientedPoint, Patch, Region, Shape, Stroke, SurfaceSplit, Tool,
+    Effect, JointBinding, Midpoint, OrientedPoint, Patch, Region, Shape, Stroke, SurfaceSplit, Tool,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use voxlet_format::VoxletLimits;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Edit {
@@ -35,6 +39,13 @@ fn check_driver_owner(driver: &DriverSpec, rep: &str, part: &str) -> Result<(), 
 pub enum Change {
     /// Replace or recolor one held drawing on a live layer.
     EditDrawing(DrawingEdit),
+    /// Layer-local source cells on one drawing. Preserve each original alpha.
+    PaintCells {
+        action: String,
+        beat: usize,
+        cells: Vec<[u16; 2]>,
+        rgb: [u8; 3],
+    },
     /// Visible canvas coordinates. Only this action beat receives a new source frame.
     PaintPixel {
         action: String,
@@ -156,6 +167,25 @@ pub enum Change {
         point_id: String,
         point: OrientedPoint,
     },
+    /// Insert the observed rest midpoint of one supported edge between two raw points.
+    RefineEdge {
+        patch: String,
+        point_id: String,
+        parents: [String; 2],
+    },
+    /// Collapse one redundant raw point into a surviving neighbor.
+    CollapseEdge {
+        patch: String,
+        keep: String,
+        remove: String,
+    },
+    /// Insert the observed rest midpoint of a supported gap between opposed parents and witnesses.
+    RepairGap {
+        patch: String,
+        point_id: String,
+        parents: [String; 2],
+        witnesses: [String; 2],
+    },
     /// Replace a named raw sample. Ordered paint and visibility strokes still apply.
     UpdatePoint {
         patch: String,
@@ -226,6 +256,7 @@ impl Change {
         match self {
             Self::EditDrawing(_)
             | Self::RecolorPatch { .. }
+            | Self::PaintCells { .. }
             | Self::PaintPixel { .. }
             | Self::RecolorVisible { .. }
             | Self::Draw {
@@ -353,11 +384,14 @@ impl Document {
         &self,
         groups: impl IntoIterator<Item = (&'a str, &'a [Edit])>,
         verified_revision: Option<&str>,
+        mut observe: impl FnMut(usize, Midpoint<'_>) -> Result<(), String>,
     ) -> Result<Self, String> {
         self.validate()?;
         let mut next = self.clone();
         let mut revision = verified_revision.map(str::to_owned);
         let mut replaced = Replaced::new();
+        let mut topology = topology::TopologyGuard::default();
+        let mut ordinal = 0;
         for (key, ops) in groups {
             if ops.is_empty() {
                 return Err("empty edit".into());
@@ -409,13 +443,27 @@ impl Document {
                     }
                 }
                 let frozen = op.freeze(self, &next, key, &mut revision, &replaced)?;
-                next.apply(key, frozen.as_ref().unwrap_or(op), colors.as_ref())?;
+                next.apply(
+                    key,
+                    frozen.as_ref().unwrap_or(op),
+                    colors.as_ref(),
+                    &mut topology,
+                    &mut |mid| observe(ordinal, mid),
+                )?;
+                ordinal += 1;
                 // An ID removed and then recreated in this batch has a new identity.
                 let (patch, point) = match &op.change {
                     Change::AddPoint {
                         patch, point_id, ..
                     }
+                    | Change::RefineEdge {
+                        patch, point_id, ..
+                    }
+                    | Change::RepairGap {
+                        patch, point_id, ..
+                    }
                     | Change::RemovePoint { patch, point_id } => (patch, Some(point_id.as_str())),
+                    Change::CollapseEdge { patch, remove, .. } => (patch, Some(remove.as_str())),
                     Change::RemovePatch { patch }
                     | Change::AddPatch { patch, .. }
                     | Change::Sculpt {
@@ -437,6 +485,7 @@ impl Document {
                 };
                 replaced.insert((key, op.part.as_str(), patch.as_str(), point));
             }
+            topology.clear();
             next.validate()?;
             next.check_link_locks(key, ops)?;
         }
@@ -444,7 +493,7 @@ impl Document {
     }
 
     pub fn edited(&self, key: &str, ops: &[Edit]) -> Result<Self, String> {
-        let next = self.apply_batch([(key, ops)], None)?;
+        let next = self.apply_batch([(key, ops)], None, |_, _| Ok(()))?;
         // Validate the complete candidate before it can escape, including all
         // representations touched by a shared track.
         if ops.iter().any(|op| op.change.track_action().is_some()) {
@@ -480,7 +529,20 @@ impl Document {
         Ok(())
     }
 
-    fn apply(&mut self, key: &str, edit: &Edit, colors: Option<&SourceMap>) -> Result<(), String> {
+    fn apply(
+        &mut self,
+        key: &str,
+        edit: &Edit,
+        colors: Option<&SourceMap>,
+        topology: &mut topology::TopologyGuard,
+        observe: &mut dyn FnMut(Midpoint<'_>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !matches!(
+            edit.change,
+            Change::RepairGap { .. } | Change::CollapseEdge { .. }
+        ) {
+            topology.clear();
+        }
         let part = &edit.part;
         let locks = &self
             .parts
@@ -497,6 +559,9 @@ impl Document {
                 Change::AddPatch { .. }
                     | Change::RemovePatch { .. }
                     | Change::AddPoint { .. }
+                    | Change::RefineEdge { .. }
+                    | Change::CollapseEdge { .. }
+                    | Change::RepairGap { .. }
                     | Change::UpdatePoint { .. }
                     | Change::RemovePoint { .. }
             )
@@ -741,6 +806,14 @@ impl Document {
                 *track.get_mut(*beat).ok_or("unknown beat")? = *degrees;
             }
             Change::EditDrawing(change) => change.apply(self, key, part)?,
+            Change::PaintCells {
+                action,
+                beat,
+                cells,
+                rgb,
+            } => {
+                self.paint_cells(key, part, action, *beat, cells, *rgb)?;
+            }
             Change::PaintPixel {
                 action,
                 beat,
@@ -840,24 +913,7 @@ impl Document {
                 if let Some(hex) = color {
                     art.palette.insert(glyph.clone(), hex.clone());
                 }
-                let layer = art
-                    .layers
-                    .iter_mut()
-                    .find(|l| l.part == *part)
-                    .ok_or("missing layer")?;
-                if action == REST {
-                    layer.replace_rest(rows, &self.actions);
-                } else {
-                    let index = layer
-                        .frames
-                        .iter()
-                        .position(|v| v == &rows)
-                        .unwrap_or_else(|| {
-                            layer.frames.push(rows);
-                            layer.frames.len() - 1
-                        });
-                    self.edit_layer_key(key, part, action, *beat, |key| key.frame = index)?;
-                }
+                self.store_pixel_frame(key, part, action, *beat, rows)?;
             }
             Change::ShiftLayer {
                 action,
@@ -940,6 +996,68 @@ impl Document {
                         }
                         points.insert(point_id.clone(), point.clone());
                     }
+                    Change::RefineEdge {
+                        patch,
+                        point_id,
+                        parents,
+                    }
+                    | Change::RepairGap {
+                        patch,
+                        point_id,
+                        parents,
+                        ..
+                    } => {
+                        storage::check_id(point_id).map_err(|e| e.to_string())?;
+                        let target = patches.get_mut(patch).ok_or("unknown patch")?;
+                        let Shape::Points { points } = &target.shape else {
+                            return Err("expected an explicit point patch".into());
+                        };
+                        if points.contains_key(point_id) {
+                            return Err(format!("point already exists: {point_id}"));
+                        }
+                        if points.len() >= VoxletLimits::default().max_surfel_points_per_asset {
+                            return Err("refinement exceeds particle budget".into());
+                        }
+                        let parent_ids = parents.each_ref().map(String::as_str);
+                        let child = match change {
+                            Change::RefineEdge { .. } => {
+                                target.edge_midpoint(parent_ids[0], parent_ids[1])?
+                            }
+                            Change::RepairGap { witnesses, .. } => {
+                                let child = target
+                                    .gap_midpoint(
+                                        parent_ids,
+                                        witnesses.each_ref().map(String::as_str),
+                                    )?
+                                    .ok_or("gap is unsupported for repair")?;
+                                topology.check_repair_gap((key, part, patch), target, child.pos)?;
+                                child
+                            }
+                            _ => unreachable!(),
+                        };
+                        observe(Midpoint {
+                            child: point_id.as_str(),
+                            parents: parent_ids,
+                        })?;
+                        let child_pos = child.pos;
+                        let Shape::Points { points } = &mut target.shape else {
+                            unreachable!()
+                        };
+                        points.insert(point_id.clone(), child);
+                        if matches!(change, Change::RepairGap { .. }) {
+                            topology.record_repair_gap(child_pos)?;
+                        }
+                    }
+                    Change::CollapseEdge {
+                        patch,
+                        keep,
+                        remove,
+                    } => {
+                        let target = patches.get_mut(patch).ok_or("unknown patch")?;
+                        topology.check_collapse_edge((key, part, patch), target, keep, remove)?;
+                        target.collapse_edge(keep, remove)?;
+                        topology.record_collapse_edge(remove);
+                    }
                     Change::RemovePoint { patch, point_id } => {
                         if patches
                             .get_mut(patch)
@@ -958,7 +1076,7 @@ impl Document {
                         patches
                             .get_mut(patch)
                             .ok_or("unknown patch")?
-                            .sculpt(seed, *radius, tool)?;
+                            .sculpt(seed, *radius, tool, observe)?;
                     }
                     Change::Resample { patch, spacing } => {
                         let patch = patches.get_mut(patch).ok_or("unknown patch")?;

@@ -22,10 +22,12 @@ mod surfel;
 mod types;
 mod voxelize;
 
+const MIN_SURFEL_TARGET: usize = 256;
+
 pub use anim::{bake_animated_glb_frames, bake_animated_glb_parts};
 pub use authoring::{
     classify_editable_glb, classify_editable_glb_at, AuthoringMesh, EditableImportClassification,
-    EditableRejectionReason,
+    EditableRejectionReason, StaticInventory, StaticNode, StaticPart,
 };
 pub use glb::{load_animated_glb_bytes, load_animated_glb_file, load_glb_bytes, load_mesh_file};
 pub use obj::load_obj_mesh;

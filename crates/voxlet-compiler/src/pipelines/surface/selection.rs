@@ -17,6 +17,25 @@ pub struct PointSelection {
 }
 
 impl PointSelection {
+    /// Expand a selection for a read-only authoring operation on the same source.
+    pub fn names_at(
+        &self,
+        revision: &str,
+        rep: &str,
+        part: &str,
+        patch_id: &str,
+        patch: &Patch,
+    ) -> Result<BTreeSet<String>, String> {
+        if self.revision != revision
+            || self.rep != rep
+            || self.part != part
+            || self.patch != patch_id
+        {
+            return Err("selection belongs to a different revision or patch".into());
+        }
+        self.resolve(patch)
+    }
+
     pub fn from_names(
         revision: &str,
         rep: &str,

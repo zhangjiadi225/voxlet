@@ -64,6 +64,18 @@ impl Patch {
         (visible, material)
     }
 
+    /// Source material after strokes. Callers must resolve the sample in the
+    /// current PartMap first, since the patch alone does not determine density.
+    pub fn sample_material(&self, section: u32, uv: [f32; 2]) -> Result<Material, String> {
+        if matches!(&self.shape, Shape::Points { .. }) {
+            return Err("raw points require named point addresses".into());
+        }
+        let (visible, material) = self.appearance(section, uv, None, self.material, |_| {});
+        visible
+            .then_some(material)
+            .ok_or_else(|| "erased sample".into())
+    }
+
     pub fn point(&self, id: &str) -> Result<(&OrientedPoint, bool, Material), String> {
         let Shape::Points { points } = &self.shape else {
             return Err("requires an explicit point patch".into());

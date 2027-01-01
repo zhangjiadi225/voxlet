@@ -1,6 +1,8 @@
 //! Convert aligned RGBA planes into ordinary named particle patches. A mask
 //! supplies exact point IDs. Selection and completion belong to the surface editor.
+mod identity;
 mod segments;
+pub use identity::{IdentityImport, SourceLayer};
 pub use segments::Segment;
 
 use crate::{
@@ -104,12 +106,49 @@ impl LayerInput {
         self.import(entity_id, license, |data| super::decode_hex(size, data))
     }
 
+    pub fn from_hex_identity(
+        &self,
+        entity_id: String,
+        license: String,
+        size: [u32; 2],
+    ) -> Result<IdentityImport, String> {
+        self.dimensions(size)?;
+        self.import_identity(entity_id, license, |data| super::decode_hex(size, data))
+    }
+
     pub fn import(
         &self,
         entity_id: String,
         license: String,
-        mut read: impl FnMut(&str) -> Result<RgbaImage, String>,
+        read: impl FnMut(&str) -> Result<RgbaImage, String>,
     ) -> Result<LayerImport, String> {
+        Ok(self.import_inner(entity_id, license, read, None)?.0)
+    }
+
+    pub fn import_identity(
+        &self,
+        entity_id: String,
+        license: String,
+        read: impl FnMut(&str) -> Result<RgbaImage, String>,
+    ) -> Result<IdentityImport, String> {
+        if matches!(
+            self,
+            Self::Segments { parts } if parts.iter().any(|p| p.tile_size.is_some())
+        ) {
+            return Err("identity import does not support tiled segments".into());
+        }
+        let mut trace = identity::Capture::default();
+        let (split, source_size) = self.import_inner(entity_id, license, read, Some(&mut trace))?;
+        trace.finish(split, source_size)
+    }
+
+    fn import_inner(
+        &self,
+        entity_id: String,
+        license: String,
+        mut read: impl FnMut(&str) -> Result<RgbaImage, String>,
+        mut trace: Option<&mut identity::Capture>,
+    ) -> Result<(LayerImport, [u32; 2]), String> {
         check_id(&entity_id).map_err(|e| e.to_string())?;
         let count = match self {
             Self::Segments { parts } => parts.len(),
@@ -144,8 +183,10 @@ impl LayerInput {
             Self::Mask { mask, channel, .. } => Some((load(mask)?, *channel)),
             _ => None,
         };
-        let mut remaining = limits.max_surfel_points_per_frame;
-        let mut partial_alpha = 0;
+        let mut counts = PlaneCounts {
+            remaining: limits.max_surfel_points_per_frame,
+            partial_alpha: 0,
+        };
         let mut nodes = BTreeMap::new();
         let mut parts = BTreeMap::new();
         let mut canvas = [0; 2];
@@ -157,10 +198,10 @@ impl LayerInput {
                     canvas = spec.insert(
                         i,
                         &mut load,
-                        &mut remaining,
-                        &mut partial_alpha,
+                        &mut counts,
                         &mut parts,
                         &mut nodes,
+                        trace.as_deref_mut(),
                     )?;
                     continue;
                 }
@@ -169,11 +210,17 @@ impl LayerInput {
             };
             let image = load(path)?;
             canvas = [image.width(), image.height()];
-            let Some(node) = plane(&image, i, &mut remaining, &mut partial_alpha)? else {
+            let Some(node) = plane(&image, i, &mut counts)? else {
                 continue;
             };
             let id = format!("layer{i}");
+            if let Some(trace) = trace.as_deref_mut() {
+                trace.record(i, &id, &image);
+            }
             if let Some(split) = self.selection(&image, mask.as_ref(), &node)? {
+                if let Some(trace) = trace.as_deref_mut() {
+                    trace.record_split(&id, &split.new_part);
+                }
                 edit = Some(Edit {
                     part: id.clone(),
                     change: Change::Split(split),
@@ -226,11 +273,14 @@ impl LayerInput {
         if let Some(edit) = edit {
             candidate = candidate.edited("dots", &[edit])?;
         }
-        Ok(LayerImport {
-            canvas,
-            partial_alpha,
-            candidate,
-        })
+        Ok((
+            LayerImport {
+                canvas,
+                partial_alpha: counts.partial_alpha,
+                candidate,
+            },
+            source_size.unwrap_or(canvas),
+        ))
     }
 
     fn selection(
@@ -274,13 +324,17 @@ impl LayerInput {
     }
 }
 
+struct PlaneCounts {
+    remaining: usize,
+    partial_alpha: usize,
+}
+
 /// Place the joint at the visible bounds center and preserve canvas alignment.
 /// Check the particle budget before allocating a map of named points.
 fn plane(
     image: &RgbaImage,
     depth: usize,
-    remaining: &mut usize,
-    partial_alpha: &mut usize,
+    counts: &mut PlaneCounts,
 ) -> Result<Option<Node>, String> {
     let (mut left, mut top) = image.dimensions();
     let (mut right, mut bottom) = (0, 0);
@@ -292,15 +346,15 @@ fn plane(
         right = right.max(x + 1);
         bottom = bottom.max(y + 1);
         count += 1;
-        *partial_alpha += usize::from(px[3] != 255);
+        counts.partial_alpha += usize::from(px[3] != 255);
     }
     if count == 0 {
         return Ok(None);
     }
-    if count > VoxletLimits::default().max_surfel_points_per_asset || count > *remaining {
+    if count > VoxletLimits::default().max_surfel_points_per_asset || count > counts.remaining {
         return Err("surface budget exceeded, reduce layer resolution".into());
     }
-    *remaining -= count;
+    counts.remaining -= count;
     let cx = (left + right) as f32 / 2.;
     let cy = (top + bottom) as f32 / 2.;
     let material = Material {

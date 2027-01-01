@@ -36,6 +36,13 @@ fn target() -> String {
     "target".into()
 }
 
+impl SurfaceSplit {
+    /// Reserved name of the optional new backing on the original part.
+    pub fn inferred_patch_id(&self) -> String {
+        format!("{}_inferred", self.new_part)
+    }
+}
+
 impl SurfaceModel {
     pub(crate) fn split(&mut self, part: &str, request: &SurfaceSplit) -> Result<(), String> {
         check_id(&request.new_part).map_err(|e| e.to_string())?;
@@ -43,7 +50,7 @@ impl SurfaceModel {
         if !node.binding.is_rigid() {
             return Err("splitting a blended parent would change its inherited motion".into());
         }
-        let fill_id = format!("{}_inferred", request.new_part);
+        let fill_id = request.inferred_patch_id();
         if node.patches.contains_key(&fill_id) {
             return Err(format!("patch already exists: {fill_id}"));
         }
@@ -128,6 +135,40 @@ impl Patch {
         self.point(id)?;
         self.retain_points(|p| p != id);
         Ok(matches!(&self.shape,Shape::Points{points} if points.is_empty()))
+    }
+
+    /// Collapse `remove` into surviving `keep` after validating a supported same-material edge.
+    /// Rejects unresolved selections and stroke-referenced removals without altering other records.
+    pub fn collapse_edge(&mut self, keep: &str, remove: &str) -> Result<(), String> {
+        if keep == remove {
+            return Err("collapse endpoints must be distinct".into());
+        }
+        self.supported_edge(keep, remove)?;
+        for stroke in &self.strokes {
+            match &stroke.region {
+                Region::Point { id } => {
+                    if id.as_str() == remove {
+                        return Err(format!("cannot collapse stroke-referenced point {remove}"));
+                    }
+                }
+                Region::Points { ids } => {
+                    if ids.contains(remove) {
+                        return Err(format!("cannot collapse stroke-referenced point {remove}"));
+                    }
+                }
+                Region::Selection { .. } => {
+                    return Err("unresolved selection in source stroke".into());
+                }
+                Region::Band { .. } => {
+                    return Err("raw points require named point addresses".into());
+                }
+            }
+        }
+        let Shape::Points { points } = &mut self.shape else {
+            unreachable!()
+        };
+        points.remove(remove);
+        Ok(())
     }
 
     fn retain_points(&mut self, keep: impl Fn(&str) -> bool) {
@@ -313,5 +354,121 @@ impl Node {
             })
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Effect, Stroke};
+    use super::*;
+
+    fn mat(rgb: [u8; 3]) -> Material {
+        Material {
+            rgb,
+            metallic: 0.0,
+            roughness: 0.65,
+            emissive: 0.0,
+        }
+    }
+
+    fn pt(
+        pos: [f32; 3],
+        normal: [f32; 3],
+        radius: f32,
+        material: Option<Material>,
+    ) -> OrientedPoint {
+        OrientedPoint {
+            pos,
+            normal,
+            radius,
+            material,
+        }
+    }
+
+    #[test]
+    fn collapse_edge_allows_one_ulp_adjacent_redundant_point() {
+        let next = f32::from_bits(1.0_f32.to_bits() + 1);
+        let mut patch = Patch {
+            center: [0.0; 3],
+            rotation_deg: [0.0; 3],
+            material: mat([100, 100, 100]),
+            shape: Shape::Points {
+                points: BTreeMap::from([
+                    (
+                        "a".to_owned(),
+                        pt([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.5, None),
+                    ),
+                    (
+                        "b".to_owned(),
+                        pt([next, 0.0, 0.0], [0.0, 0.0, 1.0], 0.5, None),
+                    ),
+                ]),
+            },
+            strokes: vec![],
+            spacing: None,
+        };
+
+        // Subdivision still rejects coincident f32 midpoints.
+        assert!(patch.edge_midpoint("a", "b").is_err());
+
+        // Collapse succeeds for the same 1-ULP redundant neighbor.
+        patch
+            .collapse_edge("a", "b")
+            .expect("collapse 1-ULP redundant point");
+        let Shape::Points { points } = &patch.shape else {
+            panic!("expected point patch");
+        };
+        assert!(points.contains_key("a"));
+        assert!(!points.contains_key("b"));
+    }
+
+    #[test]
+    fn collapse_edge_still_rejects_stroke_referenced_or_different_material() {
+        let other = mat([10, 20, 30]);
+        let mut diff_mat = Patch {
+            center: [0.0; 3],
+            rotation_deg: [0.0; 3],
+            material: mat([100, 100, 100]),
+            shape: Shape::Points {
+                points: BTreeMap::from([
+                    (
+                        "a".to_owned(),
+                        pt([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.5, None),
+                    ),
+                    (
+                        "b".to_owned(),
+                        pt([0.2, 0.0, 0.0], [0.0, 0.0, 1.0], 0.5, Some(other)),
+                    ),
+                ]),
+            },
+            strokes: vec![],
+            spacing: None,
+        };
+        assert!(diff_mat.collapse_edge("a", "b").is_err());
+
+        let mut stroked = Patch {
+            center: [0.0; 3],
+            rotation_deg: [0.0; 3],
+            material: mat([100, 100, 100]),
+            shape: Shape::Points {
+                points: BTreeMap::from([
+                    (
+                        "a".to_owned(),
+                        pt([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.5, None),
+                    ),
+                    (
+                        "b".to_owned(),
+                        pt([0.2, 0.0, 0.0], [0.0, 0.0, 1.0], 0.5, None),
+                    ),
+                ]),
+            },
+            strokes: vec![Stroke {
+                id: "paint_b".into(),
+                region: Region::Point { id: "b".into() },
+                effect: Effect::Paint { material: other },
+            }],
+            spacing: None,
+        };
+        assert!(stroked.collapse_edge("a", "b").is_err());
     }
 }

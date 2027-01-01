@@ -44,7 +44,7 @@ pub struct LayerSource {
     pub pivot: [f32; 2],
     #[serde(default, deserialize_with = "unique_names")]
     pub anchors: BTreeMap<String, [f32; 2]>,
-    /// Local drawing indices reference named source tiles. Rest selects zero.
+    /// Local drawing indices reference named source tiles. Unkeyed clips use zero.
     pub frames: Vec<String>,
     #[serde(default, deserialize_with = "unique_names")]
     pub keys: BTreeMap<String, Vec<DrawingKey>>,
@@ -66,6 +66,18 @@ fn linear() -> LayerSampling {
 pub struct DrawingKey {
     pub frame: u16,
     pub hidden: bool,
+}
+
+impl LayerSource {
+    pub(crate) fn rest_frame(&self) -> Result<u16, String> {
+        match self.keys.get(REST).map(Vec::as_slice) {
+            None => Ok(0),
+            Some([key]) if !key.hidden && usize::from(key.frame) < self.frames.len() => {
+                Ok(key.frame)
+            }
+            _ => Err(format!("{}: expected one visible rest drawing", self.part)),
+        }
+    }
 }
 
 type TileMap = BTreeMap<String, LayerTile>;
@@ -133,6 +145,10 @@ impl LiveArt {
                 }
             }
             for (action, keys) in &layer.keys {
+                if action == REST {
+                    layer.rest_frame()?;
+                    continue;
+                }
                 if doc.actions.get(action).is_none_or(|a| {
                     keys.len() != a.beats_ms.len() || (a.looped && keys.first() != keys.last())
                 }) || keys.iter().any(|k| k.frame as usize >= layer.frames.len())
@@ -303,6 +319,12 @@ impl PngTile {
             png: STANDARD.encode(png),
             origin,
         })
+    }
+
+    /// Decode an uncropped source tile for authoring. Origin stays in canvas coordinates.
+    pub fn rgba(&self, canvas: [u16; 2]) -> Result<(u32, u32, Vec<u8>), String> {
+        let image = self.image(canvas)?;
+        Ok((image.width(), image.height(), image.into_raw()))
     }
 
     pub(crate) fn image(&self, [w, h]: [u16; 2]) -> Result<image::RgbaImage, String> {

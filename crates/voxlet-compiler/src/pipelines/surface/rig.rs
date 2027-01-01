@@ -195,9 +195,14 @@ impl SurfaceModel {
                         .sample(
                             self.spacing,
                             [0.5; 2],
-                            remaining.min(limits.max_surfel_points_per_asset),
+                            // Reserve raw samples against the part limit. Erased samples and
+                            // inactive parts never spend the per-frame draw budget below.
+                            limits.max_surfel_points_per_asset,
                         )
                         .map_err(|e| format!("{part}: {e}"))?;
+                    if !inactive.contains(part) && samples.points.len() > remaining {
+                        return Err("particle frame budget exceeded".into());
+                    }
                     let skin = node
                         .binding
                         .skin(&bones, indices[part], &samples.points)

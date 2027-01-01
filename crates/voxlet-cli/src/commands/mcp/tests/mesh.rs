@@ -126,3 +126,129 @@ fn static_mesh_reports_playback_only_without_creating_source_or_loading_scene() 
     assert!(!dir.exists());
     assert!(session.sim.is_none());
 }
+
+#[test]
+fn inspect_then_freeze_selected_mesh_nodes_only_on_a_new_source() {
+    let tmp = TempWorkDir::new("mesh-rest").unwrap();
+    let input = tmp.0.join("flag.glb");
+    let output = tmp.0.join("never.vxc");
+    let dir = tmp.0.join("source");
+    let bytes = triangle(None);
+    fs::write(&input, &bytes).unwrap();
+    let mut session = McpSession::default();
+    let mut args = json!({"input_path":input,"resolution":24,"inspect_editable":true});
+    let inventory = payload(call_convert_asset(&mut session, &args))["static_inventory"].clone();
+    assert_eq!(inventory["source_joints"], 1);
+    assert_eq!(inventory["nodes"][0]["node_idx"], 0);
+    assert_eq!(inventory["nodes"][0]["triangles"], 1);
+    let selection = json!({"source_content_id":inventory["source_content_id"],"parts":[{"part":"fabric","nodes":[0]}]});
+    args["static_parts"] = selection.clone();
+    let probe = payload(call_convert_asset(&mut session, &args));
+    assert_eq!(probe["editable"]["editable"], true, "{probe}");
+    assert_eq!(probe["static_copy"]["preserves_source_rig"], false);
+    assert_eq!(probe["static_copy"]["preserves_source_animations"], false);
+    assert_eq!(probe["static_copy"]["omitted_nodes"], json!([]));
+    assert_eq!(fs::read_dir(&tmp.0).unwrap().count(), 1);
+
+    args["editable_out"] = json!(dir);
+    assert_eq!(call_convert_asset(&mut session, &args)["isError"], true);
+    args.as_object_mut().unwrap().remove("inspect_editable");
+    for (key, value) in [
+        ("out_vxc_path", json!(output)),
+        ("load_into_session", json!(true)),
+        ("retarget_presets", json!(false)),
+        ("static_parts", Value::Null),
+        ("resolution", json!(2)),
+    ] {
+        let mut bad = args.clone();
+        bad[key] = value;
+        assert_eq!(
+            call_convert_asset(&mut session, &bad)["isError"],
+            true,
+            "{bad}"
+        );
+    }
+    let mut stale = args.clone();
+    stale["static_parts"]["source_content_id"] = json!("different");
+    assert_eq!(call_convert_asset(&mut session, &stale)["isError"], true);
+    assert!(!dir.exists() && !output.exists());
+
+    let created = payload(call_convert_asset(&mut session, &args));
+    assert_eq!(created["editable"]["out"], json!(dir));
+    assert_eq!(
+        created["editable"]["revision"],
+        probe["editable"]["revision"]
+    );
+    assert!(dir
+        .join(created["editable"]["primary_vxc_path"].as_str().unwrap())
+        .is_file());
+    let current = Index::open(&dir)
+        .unwrap()
+        .current(&dir)
+        .unwrap()
+        .source(&dir)
+        .unwrap();
+    assert_eq!(current.revision().unwrap(), created["editable"]["revision"]);
+    assert_eq!(
+        current.model_provenance.unwrap().source_content_id,
+        inventory["source_content_id"]
+    );
+    let old = fs::read(dir.join("entity-build.json")).unwrap();
+    let retry = payload(call_convert_asset(&mut session, &args));
+    assert_eq!(retry["editable"]["existing_project_preserved"], true);
+    assert_eq!(fs::read(dir.join("entity-build.json")).unwrap(), old);
+    assert_eq!(fs::read(&input).unwrap(), bytes);
+    assert!(session.sim.is_none());
+
+    let plan = tmp.0.join("selection.json");
+    fs::write(&plan, selection.to_string()).unwrap();
+    let cli_dir = tmp.0.join("cli");
+    let mut flags = vec![
+        input.display().to_string(),
+        "--id".into(),
+        "flag".into(),
+        "--res".into(),
+        "24".into(),
+        "--static-parts".into(),
+        plan.display().to_string(),
+        "--editable-out".into(),
+        cli_dir.display().to_string(),
+    ];
+    let run = crate::commands::bake_mesh::run;
+    for extra in [
+        vec!["--inspect-editable"],
+        vec!["--anim-mode", "static"],
+        vec!["--max-surfels", "20"],
+    ] {
+        let mut invalid = flags.clone();
+        invalid.extend(extra.into_iter().map(str::to_string));
+        assert!(run(&invalid).is_err());
+    }
+    assert!(!cli_dir.exists());
+    run(&flags).unwrap();
+    assert_eq!(
+        Index::open(&cli_dir)
+            .unwrap()
+            .current(&cli_dir)
+            .unwrap()
+            .report
+            .revision,
+        created["editable"]["revision"]
+    );
+    flags.pop();
+    flags.push(tmp.0.display().to_string());
+    assert!(run(&flags).unwrap_err().contains("fresh directory"));
+    *flags.last_mut().unwrap() = String::new();
+    assert!(run(&flags).unwrap_err().contains("fresh directory"));
+    #[cfg(unix)]
+    {
+        let link = tmp.0.join("link");
+        let target = tmp.0.join("untouched");
+        fs::create_dir(&target).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        *flags.last_mut().unwrap() = link.display().to_string();
+        assert!(run(&flags).unwrap_err().contains("fresh directory"));
+        assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+    }
+    assert_eq!(fs::read(&input).unwrap(), bytes);
+}

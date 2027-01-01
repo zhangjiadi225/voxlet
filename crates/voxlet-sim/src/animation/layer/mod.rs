@@ -66,10 +66,17 @@ impl BoundPoseLayers {
             }
         }
         let mut matched = vec![false; layers.len()];
+        let live = rig
+            .extensions
+            .as_ref()
+            .and_then(|ext| ext.live_layers.as_ref());
         for (bi, owner) in keyed.iter_mut().enumerate() {
             let Some(i) = *owner else { continue };
-            let keys = compiled.keys(rig, layers[i].clip, bi);
-            if keys.is_empty() {
+            let clip = layers[i].clip;
+            let keys = compiled.keys(rig, clip, bi);
+            if keys.is_empty()
+                || live.is_some_and(|art| art.is_rest_drawing_selector(&rig.clips[clip], bi, keys))
+            {
                 *owner = None;
                 continue;
             }

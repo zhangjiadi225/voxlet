@@ -4,7 +4,10 @@ use std::{fs, path::Path};
 
 use super::{recipe, tool_error, tool_text_ok, McpSession};
 use crate::commands::{
-    bake_mesh::editable_report, load_or_compile_world, render_qa::evaluate_sprite_qa, write_once,
+    bake_mesh::{editable_report, inspect_or_copy},
+    load_or_compile_world,
+    render_qa::evaluate_sprite_qa,
+    write_once,
 };
 use serde_json::{json, Value};
 use voxlet_compiler::pipelines::mesh::AuthoringMesh;
@@ -40,21 +43,43 @@ pub(super) fn call_convert_asset(session: &mut McpSession, args: &Value) -> Valu
     if (inspect || editable_out.is_some()) && !mesh {
         return tool_error("editable import requires a .glb, .vrm or .obj mesh");
     }
-    if inspect
+    let selection = match args
+        .get("static_parts")
+        .map(|v| serde_json::from_value(v.clone()))
+        .transpose()
+    {
+        Ok(value) => value,
+        Err(e) => return tool_error(format!("invalid static_parts: {e}")),
+    };
+    if selection.is_some() && !matches!(ext.as_str(), "glb" | "vrm") {
+        return tool_error("static_parts requires a .glb or .vrm file");
+    }
+    let standalone = inspect || selection.is_some();
+    if standalone
         && args.as_object().is_some_and(|fields| {
             fields.keys().any(|k| {
                 !matches!(
                     k.as_str(),
-                    "input_path" | "id" | "resolution" | "inspect_editable"
-                )
+                    "input_path" | "id" | "resolution" | "inspect_editable" | "static_parts"
+                ) && (inspect || k != "editable_out")
             })
         })
     {
-        return tool_error("inspect_editable only accepts input_path, id and resolution");
+        return tool_error("inspect_editable is read-only. For static_parts use only input_path, id, resolution and inspect_editable or editable_out");
+    }
+    if !inspect && selection.is_some() && editable_out.is_none() {
+        return tool_error("static_parts needs inspect_editable or an editable_out directory");
+    }
+    if selection.is_some()
+        && args
+            .get("resolution")
+            .is_some_and(|v| !v.as_u64().is_some_and(|r| (16..=384).contains(&r)))
+    {
+        return tool_error("resolution must be an integer from 16 to 384");
     }
     let output = match args.get("out_vxc_path").and_then(Value::as_str) {
         Some(p) if !p.trim().is_empty() => Some(Path::new(p)),
-        None if inspect => None,
+        None if standalone => None,
         _ => return tool_error("missing required string argument 'out_vxc_path'"),
     };
     let load_into_session = args
@@ -83,21 +108,22 @@ pub(super) fn call_convert_asset(session: &mut McpSession, args: &Value) -> Valu
         .and_then(Value::as_u64)
         .unwrap_or(256)
         .clamp(16, 384) as u16;
-    let classify = |dir: Option<&Path>| -> Result<Value, String> {
-        let loaded = if ext == "obj" {
+    let load_mesh = || {
+        if ext == "obj" {
             AuthoringMesh::from_file(input_path)
         } else {
             AuthoringMesh::from_bytes(&bytes, &input_path.display().to_string())
         }
-        .map_err(|e| e.to_string())?;
-        editable_report(&id, &loaded, resolution, None, dir)
+        .map_err(|e| e.to_string())
     };
     let Some(out_vxc_path) = output else {
-        return match classify(None) {
-            Ok(status) => tool_text_ok(json!({
-                "kind":"mesh_editability", "id":id, "input_path":input_path,
-                "resolution":resolution, "editable":status, "loaded":false
-            })),
+        return match load_mesh()
+            .and_then(|mesh| inspect_or_copy(&id, mesh, resolution, None, selection, editable_out))
+        {
+            Ok(mut report) => {
+                report["input_path"] = json!(input_path);
+                tool_text_ok(report)
+            }
             Err(e) => tool_error(e),
         };
     };
@@ -195,7 +221,9 @@ pub(super) fn call_convert_asset(session: &mut McpSession, args: &Value) -> Valu
             if let Err(e) = write_once(out_vxc_path, &vxc_bytes) {
                 return tool_error(e);
             }
-            match classify(Some(dir)) {
+            match load_mesh()
+                .and_then(|mesh| editable_report(&id, &mesh, resolution, None, Some(dir)))
+            {
                 Ok(status) => Some(status),
                 Err(e) => {
                     return tool_error(format!(

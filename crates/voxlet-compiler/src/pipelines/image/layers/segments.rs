@@ -1,6 +1,6 @@
 //! An external segmenter supplies ownership. Preserve that decision when
 //! overlapping planes are assembled, even when an entire object is hidden.
-use super::{plane, MaskChannel, Node, Part, Patch, Shape};
+use super::{identity::Capture, plane, MaskChannel, Node, Part, Patch, PlaneCounts, Shape};
 use glam::Vec3;
 use image::{Pixel, RgbaImage};
 use serde::Deserialize;
@@ -30,10 +30,10 @@ impl Segment {
         &self,
         depth: usize,
         load: &mut impl FnMut(&str) -> Result<RgbaImage, String>,
-        remaining: &mut usize,
-        partial: &mut usize,
+        counts: &mut PlaneCounts,
         parts: &mut BTreeMap<String, Part>,
         nodes: &mut BTreeMap<String, Node>,
+        trace: Option<&mut Capture>,
     ) -> Result<[u32; 2], String> {
         let mut image = load(&self.image)?;
         let (w, h) = image.dimensions();
@@ -54,7 +54,10 @@ impl Segment {
                 }
             }
         }
-        let mut art = plane(&image, depth, remaining, partial)?;
+        let mut art = plane(&image, depth, counts)?;
+        if let Some(trace) = trace {
+            trace.record(depth, &self.id, &image);
+        }
         if let Some(path) = &self.fill {
             let mut fill = load(path)?;
             for (p, ink) in fill.pixels_mut().zip(image.pixels()) {
@@ -62,7 +65,7 @@ impl Segment {
                     p[3] = 0;
                 }
             }
-            if let Some(mut backing) = plane(&fill, depth, remaining, partial)? {
+            if let Some(mut backing) = plane(&fill, depth, counts)? {
                 let mut patch = backing.patches.remove("ink").unwrap();
                 let center = Vec3::from(backing.offset);
                 let node = art.get_or_insert(backing);
