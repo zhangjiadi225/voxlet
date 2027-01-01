@@ -51,12 +51,23 @@ impl Side {
             rest_origin: origin.to_array(),
             selected,
             eligible,
-            coverage: (eligible > 0).then(|| matched as f64 / eligible as f64),
-            area_coverage: (eligible > 0).then(|| covered / (covered + uncovered)),
+            coverage: if eligible > 0 {
+                Some(matched as f64 / eligible as f64)
+            } else {
+                None
+            },
+            area_coverage: if eligible > 0 {
+                Some(covered / (covered + uncovered))
+            } else {
+                None
+            },
             occupied_cells: grid.map(|_| occupied_cells),
             matched_cells: grid.map(|_| matched_cells),
-            spatial_coverage: (occupied_cells > 0)
-                .then(|| matched_cells as f64 / occupied_cells as f64),
+            spatial_coverage: if occupied_cells > 0 {
+                Some(matched_cells as f64 / occupied_cells as f64)
+            } else {
+                None
+            },
             largest_unmatched_id: largest.map(|p| p.id.to_owned()),
             area_weighted_rms_distance: rms(normal_sum + tangent_sum),
             area_weighted_rms_normal: rms(normal_sum),

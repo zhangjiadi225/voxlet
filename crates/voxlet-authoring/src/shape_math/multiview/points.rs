@@ -136,7 +136,11 @@ fn shared_depth(
         numerator += weight * direction.dot(px - s.projection.project(point));
         denominator += weight * direction.length_squared();
     }
-    (observable && denominator > 0.).then(|| (axis, numerator / denominator))
+    if observable && denominator > 0. {
+        Some((axis, numerator / denominator))
+    } else {
+        None
+    }
 }
 
 pub(super) fn estimate(samples: &[Sample<'_>]) -> Result<PointEstimate, String> {
