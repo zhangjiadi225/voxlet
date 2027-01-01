@@ -7,7 +7,7 @@ use super::{
 use crate::{
     entity::Edit,
     media::storage::content_hash,
-    pipelines::surface::{JointBinding, PartMap},
+    pipelines::surface::{JointBinding, Midpoint, PartMap},
     validator::validate_world_bundle,
 };
 use serde::{Deserialize, Serialize};
@@ -234,6 +234,17 @@ impl Compilation {
         doc: &Document,
         changes: impl IntoIterator<Item = (&'a str, &'a [Edit])>,
     ) -> Result<(Document, Self), String> {
+        self.edited_observing(doc, changes, |_, _| Ok(()))
+    }
+
+    /// Observe actual refinement edges, indexed by zero-based edit order
+    /// across all groups. Discard observations if any edit or build fails.
+    pub fn edited_observing<'a>(
+        &self,
+        doc: &Document,
+        changes: impl IntoIterator<Item = (&'a str, &'a [Edit])>,
+        observe: impl FnMut(usize, Midpoint<'_>) -> Result<(), String>,
+    ) -> Result<(Document, Self), String> {
         if doc.revision()? != self.revision {
             return Err("edits require the compiled base revision".into());
         }
@@ -245,7 +256,7 @@ impl Compilation {
             .flat_map(|(_, edits)| *edits)
             .map(|edit| edit.change.track_action())
             .collect();
-        let candidate = doc.apply_batch(changes, Some(&self.revision))?;
+        let candidate = doc.apply_batch(changes, Some(&self.revision), observe)?;
         let result = Self::build(
             &candidate,
             Base::Edited {
@@ -264,7 +275,16 @@ impl Compilation {
         doc: &Document,
         changes: impl IntoIterator<Item = (&'a str, &'a [Edit])>,
     ) -> Result<(Document, Self), String> {
-        let candidate = doc.apply_batch(changes, None)?;
+        Self::replay_observing(doc, changes, |_, _| Ok(()))
+    }
+
+    /// Observe actual refinement edges while replaying from a fresh generation.
+    pub fn replay_observing<'a>(
+        doc: &Document,
+        changes: impl IntoIterator<Item = (&'a str, &'a [Edit])>,
+        observe: impl FnMut(usize, Midpoint<'_>) -> Result<(), String>,
+    ) -> Result<(Document, Self), String> {
+        let candidate = doc.apply_batch(changes, None, observe)?;
         let build = Self::new(&candidate)?;
         Ok((candidate, build))
     }

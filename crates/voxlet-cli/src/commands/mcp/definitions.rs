@@ -218,13 +218,22 @@ pub(super) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_convert_asset",
-            "description": "Convert an image, spritesheet or .glb/.vrm/.obj mesh to .vxc. For a mesh, inspect_editable checks the original without writing. On conversion, editable_out also requests a separate editable project. Check editable.editable and editable.out before claiming a source was saved.",
+            "description": "Convert images, spritesheets and meshes to .vxc. inspect_editable reads the original and lists mesh nodes without writing. With out_vxc_path, editable_out also requests a separate editable project. For a rigid rest copy only, supply static_parts and editable_out without playback options. Check editable.editable and editable.out before claiming a source was saved.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "input_path": { "type": "string", "description": "Source image, spritesheet, or .glb/.vrm/.obj path." },
                     "out_vxc_path": { "type": "string", "description": "Destination .vxc for conversion. With editable_out use a separate new path or an identical retry." },
-                    "inspect_editable": { "type":"boolean", "description":"Read-only mesh classification. Supply input_path and optionally id and resolution. No playback, output files or session change." },
+                    "inspect_editable": { "type":"boolean", "description":"Read-only mesh classification. Supply input_path and optionally id, resolution and static_parts. No playback, output files or session change." },
+                    "static_parts": {
+                        "type":"object","additionalProperties":false,"required":["source_content_id","parts"],
+                        "description":"Explicit .glb/.vrm rest copy. Use static_inventory.source_content_id and confirmed node_idx values. The first part is the root. Drops unselected nodes, original rig and clips. Inspect first, then request a new editable_out.",
+                        "properties":{
+                            "source_content_id":{"type":"string","minLength":1},
+                            "parts":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["part","nodes"],
+                                "properties":{"part":{"type":"string","minLength":1},"nodes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"integer","minimum":0}}}}}
+                        }
+                    },
                     "editable_out": { "type":"string", "minLength":1, "description":"Mesh only. Save the editable source in a fresh directory when supported. Existing projects are preserved. Playback-only options do not carry into the source." },
                     "id": { "type": "string", "description": "Optional asset identifier." },
                     "grid": { "type": "string", "description": "Optional spritesheet grid 'COLSxROWS' (e.g. '4x2') to slice a multi-frame sprite sheet." },
@@ -246,8 +255,12 @@ pub(super) fn tool_definitions() -> Vec<Value> {
                 },
                 "required": ["input_path"],
                 "if": {"required":["inspect_editable"],"properties":{"inspect_editable":{"const":true}}},
-                "then": {"propertyNames":{"enum":["input_path","id","resolution","inspect_editable"]}},
-                "else": {"required":["out_vxc_path"]},
+                "then": {"propertyNames":{"enum":["input_path","id","resolution","inspect_editable","static_parts"]}},
+                "else": {
+                    "if":{"required":["static_parts"]},
+                    "then":{"required":["editable_out"],"propertyNames":{"enum":["input_path","id","resolution","inspect_editable","static_parts","editable_out"]}},
+                    "else":{"required":["out_vxc_path"]}
+                },
                 "additionalProperties": false
             }
         }),

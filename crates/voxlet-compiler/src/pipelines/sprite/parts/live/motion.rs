@@ -14,21 +14,22 @@ pub(super) fn clips(
     layers: &[LayerSource],
 ) -> Result<Vec<MotionClip3D>, String> {
     let inactive = doc.inactive_parts(&Default::default())?;
+    let mut rest: Vec<_> = inactive
+        .iter()
+        .map(|part| rest_track(part, u16::MAX))
+        .collect();
+    for layer in layers {
+        let frame = layer.rest_frame()?;
+        if frame != 0 && !inactive.contains(&layer.part) {
+            rest.push(rest_track(&layer.part, frame));
+        }
+    }
     let mut clips = vec![MotionClip3D {
         id: REST.into(),
         duration_ms: 1000,
         mode: LoopMode::Hold,
         art_tick_hz: 0,
-        tracks: inactive
-            .iter()
-            .map(|part| BoneTrack {
-                bone_id: part.clone(),
-                keyframes: vec![BoneKeyframe {
-                    frame_index: u16::MAX,
-                    ..Default::default()
-                }],
-            })
-            .collect(),
+        tracks: rest,
     }];
     for (name, action) in &doc.actions {
         let mut tracks = Vec::new();
@@ -53,6 +54,22 @@ pub(super) fn clips(
         });
     }
     Ok(clips)
+}
+
+fn rest_track(part: &str, frame_index: u16) -> BoneTrack {
+    let mut key = BoneKeyframe {
+        frame_index,
+        ..Default::default()
+    };
+    // A visible frame selection must not acquire the bone in a pose overlay.
+    // Retain the existing encoding for inactive socket options.
+    if frame_index != u16::MAX {
+        key.easing = EasingKind::StepHold;
+    }
+    BoneTrack {
+        bone_id: part.into(),
+        keyframes: vec![key],
+    }
 }
 
 fn track(

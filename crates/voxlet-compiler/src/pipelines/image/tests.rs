@@ -1,3 +1,5 @@
+mod import;
+
 use super::*;
 use crate::media::storage::*;
 use crate::media::{composite_linear, validate_media_asset};
@@ -150,7 +152,10 @@ fn bg_tolerance_keys_solid_white_background_and_bridges_to_rgba_frames() {
     .unwrap();
     assert!(validate_media_asset(&out).is_valid());
     assert_eq!(asset.dominant_colors[0], [230, 95, 65]);
-    assert_eq!(asset.provenance.adapter_id.as_deref(), Some("builtin_floodfill"));
+    assert_eq!(
+        asset.provenance.adapter_id.as_deref(),
+        Some("builtin_floodfill")
+    );
 
     let (loaded, frames, fps) = load_vxasset_rgba_frames(&out).unwrap();
     assert_eq!(loaded.entity_id, "voxkit");

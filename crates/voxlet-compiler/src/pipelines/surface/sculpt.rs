@@ -21,11 +21,25 @@ pub enum Tool {
     Refine { spacing: f32, prefix: String },
 }
 
+/// An accepted midpoint of one refinement pass. Both endpoints belong to
+/// the pre-edit patch. Each contributes half of the position.
+#[derive(Debug, Clone, Copy)]
+pub struct Midpoint<'a> {
+    pub child: &'a str,
+    pub parents: [&'a str; 2],
+}
+
 impl Patch {
-    pub(crate) fn sculpt(&mut self, seed: &str, radius: f32, tool: &Tool) -> Result<(), String> {
+    pub(crate) fn sculpt(
+        &mut self,
+        seed: &str,
+        radius: f32,
+        tool: &Tool,
+        observe: &mut dyn FnMut(Midpoint<'_>) -> Result<(), String>,
+    ) -> Result<(), String> {
         let n = Neighborhood::new(self, seed, radius)?;
         let changes = match tool {
-            Tool::Refine { spacing, prefix } => n.refine(self, *spacing, prefix)?,
+            Tool::Refine { spacing, prefix } => n.refine(self, *spacing, prefix, observe)?,
             _ => n.deform(tool)?,
         };
         let Shape::Points { points } = &mut self.shape else {
@@ -117,6 +131,7 @@ impl Neighborhood<'_> {
         patch: &Patch,
         spacing: f32,
         prefix: &str,
+        observe: &mut dyn FnMut(Midpoint<'_>) -> Result<(), String>,
     ) -> Result<BTreeMap<String, OrientedPoint>, String> {
         let Shape::Points { points } = &patch.shape else {
             unreachable!()
@@ -159,6 +174,10 @@ impl Neighborhood<'_> {
                 if points.contains_key(&id) {
                     return Err(format!("point already exists: {id}"));
                 }
+                observe(Midpoint {
+                    child: &id,
+                    parents: [a.id, b.id],
+                })?;
                 grid.insert(mid, occupied.len());
                 occupied.push(mid);
                 added.insert(

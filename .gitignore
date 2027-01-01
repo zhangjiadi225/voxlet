@@ -1,6 +1,7 @@
 node_modules/
 dist/
 target/
+.context/
 packages/react-native/.cache/
 packages/web/wasm/
 apps/studio/wasm/

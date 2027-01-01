@@ -1,3 +1,5 @@
+mod selection;
+pub(super) use selection::inspect_or_copy;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -77,8 +79,9 @@ pub(super) fn editable_report(
                         "reason":"Output already contains an editable project. Use a new directory for this import."
                     }));
                 }
-                Index::create(dir, &document, Default::default())?;
+                let index = Index::create(dir, &document, Default::default())?;
                 report["out"] = json!(dir);
+                report["primary_vxc_path"] = json!(index.build.primary_vxc_path);
             }
             Ok(report)
         }
@@ -141,10 +144,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut anim_opts = BakeAnimOptions::default();
     let mut auto_rig_cmd: Option<String> = None;
     let mut editable_out: Option<PathBuf> = None;
+    let mut inspect = false;
+    let mut static_parts = None;
+    let mut playback_option = false;
     let mut as_json = false;
 
     let mut i = 0;
     while i < args.len() {
+        playback_option |= matches!(
+            args[i].as_str(),
+            "--representation"
+                | "--rep"
+                | "--anim-mode"
+                | "--bake-fps"
+                | "--surfel-outline"
+                | "--retarget-presets"
+                | "--retarget-clip"
+                | "--attach-modular-sockets"
+                | "--auto-rig-cmd"
+        );
         match args[i].as_str() {
             "--out-pack" => {
                 i += 1;
@@ -236,6 +254,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
                         .to_string(),
                 );
             }
+            "--inspect-editable" => inspect = true,
+            "--static-parts" => {
+                i += 1;
+                let recipe = args
+                    .get(i)
+                    .ok_or("missing --static-parts <selection.json>")?;
+                let bytes = fs::read(recipe).map_err(|e| format!("{recipe}: {e}"))?;
+                static_parts = Some(
+                    serde_json::from_slice(&bytes)
+                        .map_err(|e| format!("invalid static parts: {e}"))?,
+                );
+            }
             "--editable-out" => {
                 i += 1;
                 editable_out = Some(PathBuf::from(
@@ -251,6 +281,32 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let mp = mesh_path.ok_or("missing <model.glb|model.vrm|model.obj>")?;
+    if inspect || static_parts.is_some() {
+        if out_pack.is_some() || out_scene.is_some() || playback_option {
+            return Err("use a separate bake for playback outputs and animation options".into());
+        }
+        if inspect && editable_out.is_some() {
+            return Err("--inspect-editable is read-only, omit --editable-out".into());
+        }
+        if !inspect && editable_out.is_none() {
+            return Err("--static-parts needs --inspect-editable or --editable-out".into());
+        }
+        let loaded = AuthoringMesh::from_file(&mp).map_err(|e| e.to_string())?;
+        let mut report = inspect_or_copy(
+            &id,
+            loaded,
+            resolution,
+            anim_opts.max_surfels,
+            static_parts,
+            editable_out.as_deref(),
+        )?;
+        report["input_path"] = json!(mp);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
     if out_pack.is_none() && out_scene.is_none() {
         return Err(
             "at least one of --out-vxc <scene.vxc> or --out-pack <pack.vxpack> is required".into(),

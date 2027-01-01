@@ -7,7 +7,7 @@ mod generate;
 mod neighborhood;
 pub use neighborhood::Neighbor;
 mod sculpt;
-pub use sculpt::Tool;
+pub use sculpt::{Midpoint, Tool};
 mod selection;
 pub use selection::PointSelection;
 mod split;

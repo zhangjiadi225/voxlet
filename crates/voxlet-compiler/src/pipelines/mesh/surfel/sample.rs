@@ -2,9 +2,10 @@
 //! pruning, offline hole-coverage calibration, and progressive prefix-LOD ordering for `SurfelAsset`.
 
 mod oriented;
+mod static_parts;
 pub(crate) use oriented::{pack_oriented, OrientedSkin};
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use glam::{Mat3, Mat4, Quat, Vec3};
 use image::RgbaImage;
@@ -21,13 +22,13 @@ use super::super::types::{
     linear_to_srgb, sample_triangle_material, AnimImportReport, BakeMeshReport, BakedTriangle,
     GlbAnimProperty, GlbJointSpec, LoadedAnimatedGlb, LoadedMesh, SkinnedBakedTriangle,
 };
+use super::super::MIN_SURFEL_TARGET;
 use super::grid::{
     detect_sharp_triangle_edges, morton3d_normalized, point_to_segment_dist, worker_thread_count,
     FlatSpatialGrid, IntrusiveSpatialGrid,
 };
 
 const MAX_SURFEL_HARD_CAP: usize = 650_000;
-const MIN_SURFEL_TARGET: usize = 256;
 
 #[derive(Clone)]
 struct CandidateSurfel {
@@ -522,6 +523,7 @@ fn prune_surfels_blue_noise(
     mut candidates: Vec<CandidateSurfel>,
     base_spacing: f32,
     max_keep: usize,
+    static_tris: Option<&[BakedTriangle]>,
 ) -> Vec<CandidateSurfel> {
     if candidates.is_empty() {
         return Vec::new();
@@ -571,6 +573,9 @@ fn prune_surfels_blue_noise(
         }
     }
 
+    if let Some(tris) = static_tris {
+        static_parts::retain_pruned_primitives(tris, &candidates, &mut kept_indices, max_keep);
+    }
     let mut slots: Vec<Option<CandidateSurfel>> = candidates.drain(..).map(Some).collect();
     let mut kept = Vec::with_capacity(kept_indices.len());
     for idx in kept_indices {
@@ -1250,6 +1255,12 @@ fn unique_bone_ids_for_surfel(joints: &[GlbJointSpec]) -> Vec<String> {
     out
 }
 
+fn surfel_budget_cap(max_surfels: Option<usize>) -> usize {
+    max_surfels
+        .unwrap_or(MAX_SURFEL_HARD_CAP)
+        .clamp(MIN_SURFEL_TARGET, MAX_SURFEL_HARD_CAP)
+}
+
 fn compute_target_budget(
     total_area: f32,
     resolution: u16,
@@ -1265,10 +1276,7 @@ fn compute_target_budget(
         1.08f32
     };
     let area_budget = (total_area / (base_spacing * base_spacing * 0.866)).round() as usize;
-    let cap = max_surfels
-        .unwrap_or(MAX_SURFEL_HARD_CAP)
-        .clamp(MIN_SURFEL_TARGET, MAX_SURFEL_HARD_CAP);
-    let target = area_budget.clamp(MIN_SURFEL_TARGET, cap);
+    let target = area_budget.clamp(MIN_SURFEL_TARGET, surfel_budget_cap(max_surfels));
     let effective_spacing =
         ((total_area / (target as f32 * 0.866)).sqrt()).max(base_spacing * 0.65);
     (target, effective_spacing)
@@ -1340,7 +1348,7 @@ pub fn bake_mesh_to_surfel(
         },
     );
     classify_adaptive_spacings(&mut candidates, spacing, target_n >= 8_000);
-    let mut pruned = prune_surfels_blue_noise(candidates, spacing, target_n);
+    let mut pruned = prune_surfels_blue_noise(candidates, spacing, target_n, None);
     apply_surfel_crevice_ao(&mut pruned, spacing);
     let mut ordered = pruned;
     let (_, tier_counts) = order_progressive_lod(&mut ordered, spacing);
@@ -1395,6 +1403,7 @@ pub fn bake_animated_glb_to_surfel(
         max_surfels,
         outline_enabled,
         None,
+        None,
     )
 }
 
@@ -1405,6 +1414,7 @@ pub(crate) fn bake_with_sources(
     max_surfels: Option<usize>,
     outline_enabled: bool,
     capture: Option<&mut super::super::types::ModelProvenance>,
+    selected_static_nodes: Option<&BTreeSet<usize>>,
 ) -> (SurfelAsset, SurfelRigBinding, RigTemplate, BakeMeshReport) {
     let res = max_resolution.clamp(16, 384) as f32;
     let node_to_joint: HashMap<usize, usize> = glb
@@ -1611,13 +1621,17 @@ pub(crate) fn bake_with_sources(
         .zip(&tri_rest_visible)
         .map(|(&tg, &vis)| vis && tg == 0)
         .collect();
-    let keep_mask = filter_exterior_triangles(
+    let mut keep_mask = filter_exterior_triangles(
         &rest_world_tris,
         rest_bmin,
         rest_bmax,
         64,
         Some(&occluder_mask),
     );
+    let static_nodes = selected_static_nodes.filter(|nodes| !nodes.is_empty());
+    if let Some(nodes) = static_nodes {
+        static_parts::retain_enclosed_instances(&rest_world_tris, &mut keep_mask, nodes);
+    }
     let mut base_area = 0.0f32;
     let mut total_kept_area = 0.0f32;
     let mut ds_area = 0.0f32;
@@ -1657,10 +1671,8 @@ pub(crate) fn bake_with_sources(
     } else {
         1.0
     };
-    let target_n = (((base_target_n as f32) * swap_boost).round() as usize).clamp(
-        MIN_SURFEL_TARGET,
-        max_surfels.unwrap_or(MAX_SURFEL_HARD_CAP),
-    );
+    let target_n = (((base_target_n as f32) * swap_boost).round() as usize)
+        .clamp(MIN_SURFEL_TARGET, surfel_budget_cap(max_surfels));
     let (mut candidates, probes, surface_area) = sample_surface_candidates(
         &rest_world_tris,
         Some(&glb.skinned_tris),
@@ -1675,7 +1687,12 @@ pub(crate) fn bake_with_sources(
         },
     );
     classify_adaptive_spacings(&mut candidates, spacing, target_n >= 8_000);
-    let mut pruned = prune_surfels_blue_noise(candidates, spacing, target_n);
+    let mut pruned = prune_surfels_blue_noise(
+        candidates,
+        spacing,
+        target_n,
+        static_nodes.map(|_| rest_world_tris.as_slice()),
+    );
     apply_surfel_crevice_ao(&mut pruned, spacing);
     let mut ordered = pruned;
     let (_, tier_counts) = order_progressive_lod(&mut ordered, spacing);

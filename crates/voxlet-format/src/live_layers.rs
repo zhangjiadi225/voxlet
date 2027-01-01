@@ -137,6 +137,36 @@ fn valid_pose(translation: [f32; 3], rotation: [f32; 4], scale: [f32; 3]) -> boo
 }
 
 impl LiveLayers {
+    /// The authored default drawing clip. Other clips may use the same frame
+    /// indices and easing while deliberately supplying an identity joint pose.
+    pub const REST_CLIP: &'static str = "__rest";
+
+    /// A single held, visible rest drawing selects a tile without authoring
+    /// a pose. Preserve ordinary pose tracks and legacy inactive socket keys.
+    pub fn is_rest_drawing_selector(
+        &self,
+        clip: &crate::MotionClip3D,
+        bone: usize,
+        keys: &[crate::BoneKeyframe],
+    ) -> bool {
+        let [key] = keys else { return false };
+        clip.id == Self::REST_CLIP
+            && clip.mode == crate::LoopMode::Hold
+            && key.easing == crate::EasingKind::StepHold
+            && key.t == 0.
+            && (1..u16::MAX).contains(&key.frame_index)
+            && key.translation == [0.; 3]
+            && key.rotation_quat == [0., 0., 0., 1.]
+            && key.scale == [1.; 3]
+            && key.twist_yaw == 0.
+            && key.bend == 0.
+            && key.ik_target_delta == [0.; 3]
+            && self
+                .layers
+                .iter()
+                .any(|l| usize::from(l.bone_index) == bone)
+    }
+
     pub(crate) fn has_masks(&self) -> bool {
         self.layers
             .iter()
