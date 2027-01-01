@@ -144,18 +144,27 @@ fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_ass
     };
     let (mut session, opened) = open(source);
     assert_eq!(opened["schema_version"], 5);
-    assert_eq!(
-        opened["capabilities"],
-        json!({
-            "source_versions":[5],
-            "appearance_ops":["edit_drawing","recolor_patch"],
-            "key_ops":["insert_key","update_key","remove_key","upsert_param","upsert_driver",
-                "remove_driver","upsert_morph_target","remove_morph_target","set_appearance_track"],
-            "runtime_capabilities":{"rig_drivers":true,"sparse_morph":true,"discrete_appearance":true,
-                "calibration":true,"calibration_deviation":true,"guarded_proposal":true},
-            "track_kinds":["angle","trs"]
-        })
-    );
+    let expected = json!({
+        "source_versions":[5],
+        "shape_math":voxlet_authoring::shape_math::KINDS,
+        "shape_trial":voxlet_authoring::shape_math::EDIT_KINDS,
+        "appearance_ops":["edit_drawing","recolor_patch","paint_cells"],
+        "key_ops":["insert_key","update_key","remove_key","upsert_param","upsert_driver",
+            "remove_driver","upsert_morph_target","remove_morph_target","set_appearance_track"],
+        "runtime_capabilities":{"rig_drivers":true,"sparse_morph":true,"discrete_appearance":true,
+            "calibration":true,"calibration_deviation":true,"guarded_proposal":true},
+        "identity":["grid","groups"],
+        "identity_draft":true,
+        "identity_form_coverage":true,
+        "identity_form_nearest":true,
+        "identity_import":true,
+        "identity_migration":["edits","reimport"],
+        "identity_partition":true,
+        "identity_persistence":true,
+        "identity_trial":["paint","deform","flow","adapt","coordinate","relay"],
+        "track_kinds":["angle","trs"]
+    });
+    assert_eq!(opened["capabilities"], expected);
     let base = &opened["revision"];
     let trial = json!({"op":"trial","base_revision":base,"changes":[{"rep":"solid","ops":[{
         "op":"insert_key","part":"forearm.r","action":"wave.r","key":{"ms":250,"deg":24}

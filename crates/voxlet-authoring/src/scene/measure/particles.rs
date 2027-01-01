@@ -318,6 +318,23 @@ impl Frame<'_> {
         Ok(())
     }
 
+    /// Visit posed centers without copying the cloud. Each index is local to the
+    /// selected part's source map, never an identifier for later edits.
+    pub(crate) fn visit_centers(
+        &self,
+        subject: &Subject,
+        mut visit: impl FnMut(u32, Vec3),
+    ) -> Result<(), String> {
+        if subject.part.is_none() {
+            return Err("select a part before querying posed centers".into());
+        }
+        self.selections(Some(subject), |selection| {
+            for point in selection.samples() {
+                visit(point.index, point.center);
+            }
+        })
+    }
+
     pub(super) fn span(&self, subject: &Subject, axis: Vec3) -> Result<[f32; 2], String> {
         let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
         self.selections(Some(subject), |selection| {

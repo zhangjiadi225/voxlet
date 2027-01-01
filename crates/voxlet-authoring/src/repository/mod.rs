@@ -4,6 +4,7 @@ pub use crate::calibration;
 pub mod catalog;
 mod evidence;
 mod files;
+mod identity;
 pub use calibration::{
     AnchorRole, CalibrationAnchor, CalibrationEvidenceStatus, CalibrationProject, CalibrationRole,
     CalibrationView, FrozenCamera, FrozenRenderSettings, LockedTransform, ReferenceImageRef,
@@ -12,10 +13,12 @@ pub use calibration::{
 pub use evidence::{Allocation, Capture, ImageProof, Review};
 mod scene;
 pub use scene::{
-    LiveWorld, MountedWorld, PreparedEdit, PreviewEdit, ScenePreview, SceneView, WorldEdit,
-    WorldPaint,
+    IdentityScope, LiveWorld, MountedWorld, PreparedEdit, PreviewEdit, ScenePreview, SceneView,
+    WorldEdit, WorldIdentity, WorldPaint,
 };
 mod transaction;
+mod trial;
+pub use trial::TrialSummary;
 
 use crate::guard::{Mutation, Policy, Report};
 use serde::{Deserialize, Serialize};
@@ -79,8 +82,22 @@ pub enum State {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    ShapeTrial {
+        tasks: Vec<crate::shape_math::Task>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        add_goals: Option<Policy>,
+    },
     Trial {
         changes: Vec<Mutation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        add_goals: Option<Policy>,
+    },
+    /// Stage a guarded named identity edit pinned to accepted bindings.
+    IdentityTrial {
+        base_generation: usize,
+        identity_id: String,
+        target: crate::identity::NamedTarget,
+        edit: crate::identity::NamedEdit,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         add_goals: Option<Policy>,
     },
@@ -101,6 +118,25 @@ pub enum Request {
     Discard,
     Restore {
         revision: String,
+    },
+    /// Restore a specific 1-based history generation matching the expected revision.
+    RestoreHistory {
+        base_generation: usize,
+        generation: usize,
+        revision: String,
+    },
+    /// Save a confirmed named identity binding table on the active generation.
+    SaveIdentity {
+        base_generation: usize,
+        name: String,
+        table: Box<crate::identity::Table>,
+    },
+    /// Partition one confirmed named identity group into explicit disjoint subgroups.
+    IdentityPartition {
+        base_generation: usize,
+        identity_id: String,
+        target: crate::identity::NamedTarget,
+        groups: Vec<crate::identity::Group>,
     },
     /// Save an independent calibration revision without rebuilding playback bundles.
     SaveCalibration {
@@ -168,16 +204,6 @@ impl Index {
             return Err("operation has no active draft".into());
         }
         files::record(root, &entry.candidate)
-    }
-
-    pub fn trial_result(&self, root: &Path, id: &str) -> Result<serde_json::Value, String> {
-        let hash = self
-            .repository
-            .operations
-            .get(id)
-            .and_then(|e| e.trial.as_ref())
-            .ok_or("missing trial")?;
-        files::record(root, hash)
     }
 
     pub fn calibration(&self, root: &Path, id: &str) -> Result<CalibrationProject, String> {

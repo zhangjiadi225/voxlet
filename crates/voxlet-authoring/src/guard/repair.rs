@@ -73,12 +73,27 @@ impl Policy {
         base: &Compilation,
         before: Report,
     ) -> Result<(Trial, Compilation), String> {
+        self.trial_observing(original, changes, base, before, |_, _| Ok(()))
+    }
+
+    pub(crate) fn trial_observing(
+        &self,
+        original: &Document,
+        changes: &[Mutation],
+        base: &Compilation,
+        before: Report,
+        observe: impl FnMut(
+            usize,
+            voxlet_compiler::pipelines::surface::Midpoint<'_>,
+        ) -> Result<(), String>,
+    ) -> Result<(Trial, Compilation), String> {
         if changes.is_empty() {
             return Err("missing changes".into());
         }
-        let (candidate, build) = base.edited(
+        let (candidate, build) = base.edited_observing(
             original,
             changes.iter().map(|m| (m.rep.as_str(), m.ops.as_slice())),
+            observe,
         )?;
         let trial = self.assess(original, before, changes, candidate, &build)?;
         Ok((trial, build))
@@ -89,10 +104,15 @@ impl Policy {
         base: &Document,
         before: &Report,
         changes: &[Mutation],
+        observe: impl FnMut(
+            usize,
+            voxlet_compiler::pipelines::surface::Midpoint<'_>,
+        ) -> Result<(), String>,
     ) -> Result<(Report, Compilation), String> {
-        let (candidate, build) = Compilation::replay(
+        let (candidate, build) = Compilation::replay_observing(
             base,
             changes.iter().map(|m| (m.rep.as_str(), m.ops.as_slice())),
+            observe,
         )?;
         let trial = self.assess(base, before.clone(), changes, candidate, &build)?;
         if !trial.eligible {

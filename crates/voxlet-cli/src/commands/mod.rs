@@ -101,11 +101,13 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "bake-mesh",
         category: "craft",
-        usage: "bake-mesh <model.glb|model.vrm|model.obj> [--out-vxc <scene.vxc> | --out-pack <pack.vxpack> --out-scene <scene.vxc>] [--id <name> --resolution 128 --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd> --editable-out <project> --json]",
+        usage: "bake-mesh <model.glb|model.vrm|model.obj> [--out-vxc <scene.vxc> | --out-pack <pack.vxpack> --out-scene <scene.vxc>] [--id <name> --resolution 128 --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd> --editable-out <project> --json]\n       bake-mesh <model.glb|model.vrm|model.obj> --inspect-editable [--static-parts <selection.json>] [--id <name> --resolution 128 --max-surfels <N> --json]\n       bake-mesh <model.glb|model.vrm> --static-parts <selection.json> --editable-out <project> [--id <name> --resolution 128 --max-surfels <N> --json]",
         summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel shells or hollow 4-bone skinned Surfel shells",
         examples: &[
             "voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc target/hero.vxc --json",
             "voxlet bake-mesh prop.obj --resolution 128 --out-pack target/prop.vxpack --out-scene target/prop.vxc",
+            "voxlet bake-mesh model.glb --inspect-editable --json",
+            "voxlet bake-mesh model.glb --static-parts parts.json --editable-out target/rest --json",
         ],
         run: bake_mesh::run,
     },

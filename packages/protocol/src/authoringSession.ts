@@ -19,10 +19,66 @@ export type VoxletSessionOpened = VoxletAuthorResult & { revision: string };
 /** Old compiler modules still accept legacy edits. Never expand an unsupported
  * millisecond edit into a destructive rewrite of the source beats. */
 export function checkAuthoringCommand(opened: VoxletSessionOpened, step: VoxletSessionCommand): void {
-  if (step.op !== 'trial') return;
   const caps = opened.capabilities;
+  if (step.op === 'identity_draft' && !caps?.identity_draft) {
+    throw new Error('Update the Voxlet compiler to inspect draft identities');
+  }
+  if ((step.op === 'save_identity' || step.op === 'identity_bindings' || step.op === 'restore_identity') &&
+      !caps?.identity_persistence) {
+    throw new Error('Update the Voxlet compiler to persist particle identities');
+  }
+  if (step.op === 'identity_partition' && !caps?.identity_partition) {
+    throw new Error('Update the Voxlet compiler to partition saved identities');
+  }
+  if (step.op === 'identity_catalog' && !caps?.identity_trial?.length) {
+    throw new Error('Update the Voxlet compiler to inspect saved identity targets');
+  }
+  if (step.op === 'identity_trial') {
+    const edit = step.edit;
+    const kind = edit.kind;
+    if (!caps?.identity_trial?.includes(kind)) {
+      throw new Error(`Update the Voxlet compiler to stage ${kind} identity edits`);
+    }
+    if ((edit.kind === 'coordinate' || edit.kind === 'relay') &&
+        (!Array.isArray(edit.members) || edit.members.length === 0)) {
+      throw new Error(`${kind} identity edit requires nonempty members`);
+    }
+    if (edit.kind === 'deform' && !edit.drawing && !edit.surface) {
+      throw new Error('Deform identity edit requires drawing and/or surface');
+    }
+    if ((edit.kind === 'flow' || edit.kind === 'coordinate') && !edit.drawing && !edit.surface) {
+      throw new Error(`${kind} identity edit requires drawing and/or surface`);
+    }
+  }
+  if (step.op === 'query' && step.request.op === 'identity' && !caps?.identity?.includes(step.request.table.links.kind)) {
+    throw new Error('Update the Voxlet compiler to query particle identities');
+  }
+  if (step.op === 'query' && step.request.op === 'identity_migration' &&
+      !caps?.identity_migration?.includes(step.request.transition.kind)) {
+    throw new Error('Update the Voxlet compiler to migrate particle identities');
+  }
+  if (step.op === 'query' && step.request.op === 'shape_math') {
+    const kind = step.request.task.kind;
+    if (!caps?.shape_math?.includes(kind)) {
+      throw new Error(`Update the Voxlet compiler to query ${kind} geometry`);
+    }
+  }
+  if (step.op === 'shape_trial') {
+    for (const task of step.tasks) {
+      if (!caps?.shape_trial?.includes(task.kind)) {
+        throw new Error(`Update the Voxlet compiler to stage ${task.kind} geometry`);
+      }
+      if (task.kind === 'form' && task.input?.target?.kind === 'coverage' && !caps?.identity_form_coverage) {
+        throw new Error('Update the Voxlet compiler to stage coverage form geometry');
+      }
+    }
+  }
+  if (step.op !== 'trial') return;
   for (const change of step.changes) {
     for (const edit of change.ops) {
+      if (edit.op === 'paint_cells' && !caps?.appearance_ops?.includes(edit.op)) {
+        throw new Error('Update the Voxlet compiler to paint source cells');
+      }
       if (edit.op !== 'insert_key' && edit.op !== 'update_key' && edit.op !== 'remove_key') continue;
       if (!caps?.source_versions.includes(5) || !caps.key_ops.includes(edit.op)) {
         throw new Error(`Update the Voxlet compiler to use ${edit.op}`);

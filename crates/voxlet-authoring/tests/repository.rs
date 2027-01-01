@@ -1,6 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 #[path = "repository/world.rs"]
 mod world;
+#[path = "repository/world_identity.rs"]
+mod world_identity;
 use serde_json::json;
 use std::fs;
 use voxlet_authoring::{
@@ -18,6 +20,25 @@ fn source() -> Document {
             "layers":[{"part":"flag","offset":[2,3],"frames":[["xx","xx"]]}]}}
     }))
     .unwrap()
+}
+fn flag_with_identity() -> (Document, serde_json::Value) {
+    let mut raw = json!(source());
+    raw["representations"]["solid"] = json!({
+        "kind":"surface","spacing":1.0,
+        "nodes":{"flag":{"offset":[0,0,0],"axis":[0,1,0],"patches":{
+            "tip":{"center":[0,0,0],"rotation_deg":[0,0,0],"material":{"rgb":[255,238,204]},
+                "shape":{"kind":"points","points":{"p0":{"pos":[0,0,0],"normal":[0,0,1],"radius":0.5}}}}
+        }}}
+    });
+    let doc: Document = serde_json::from_value(raw).unwrap();
+    let table = json!({
+        "entity_id":doc.entity_id,"revision":doc.revision().unwrap(),"part":"flag",
+        "pixels":"small","surface":"solid","action":"__rest","beat":0,
+        "links":{"kind":"groups","groups":[
+            {"id":"edge","cells":[[0,0]],"particles":[{"kind":"point","patch":"tip","point_id":"p0"}]}
+        ]}
+    });
+    (doc, table)
 }
 fn cmd(base: &str, id: &str, mut v: serde_json::Value) -> Command {
     v["operation_id"] = json!(id);
@@ -829,4 +850,53 @@ fn calibration_proposal_guards_scope_regressions_and_restores_matching_revision(
         reopened.active_calibration(root).unwrap().map(|(id, _)| id),
         Some(cal_rev)
     );
+}
+
+#[test]
+fn interrupted_publication_and_stale_generation_preserve_bindings_atomicity() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    let (doc, table) = flag_with_identity();
+    let base = doc.revision().unwrap();
+    Index::create(root, &doc, Policy::default()).unwrap();
+    let accept = |op, r: &str| cmd(&base, op, json!({"mode":"accept","candidate_revision":r}));
+    // Stage a draft at generation 1, then advance generation with bindings on the same revision.
+    let early = Index::apply(root, &propose(&base, "early", 1)).unwrap();
+    let bind = cmd(
+        &base,
+        "bind",
+        json!({"mode":"save_identity","base_generation":1,"name":"handle","table":table}),
+    );
+    Index::apply(root, &bind).unwrap();
+    let before = Index::identity_bindings(root, None).unwrap();
+    assert_eq!(before["generation"], 2);
+    assert!(before["identity_id"].is_string());
+    // Generation changed even though source revision did not; stale draft must be rejected.
+    assert!(Index::apply(root, &accept("early", &early.candidate_revision)).is_err());
+    let discarded = Index::apply(root, &cmd(&base, "early", json!({"mode":"discard"}))).unwrap();
+    assert_eq!(discarded.state, State::Discarded);
+    let moved = Index::apply(root, &propose(&base, "move", 2)).unwrap();
+    let pointer = root.join("entity-build.json");
+    let pre_accept = fs::read(&pointer).unwrap();
+    let accept_move = accept("move", &moved.candidate_revision);
+    let accepted = Index::apply(root, &accept_move).unwrap();
+    assert_eq!(accepted.state, State::Accepted);
+    let after = Index::identity_bindings(root, None).unwrap();
+    assert_eq!(after["generation"], 3);
+    assert_eq!(after["revision"], moved.candidate_revision);
+    assert_ne!(after["identity_id"], before["identity_id"]);
+    // Restore entity-build.json to simulate crash after writing immutable records.
+    fs::write(&pointer, &pre_accept).unwrap();
+    let reopened = Index::open(root).unwrap();
+    assert_eq!(reopened.repository.history.len(), 2);
+    assert_eq!(reopened.current(root).unwrap().report.revision, base);
+    assert_eq!(Index::identity_bindings(root, None).unwrap(), before);
+    // Retrying accept must reproduce identical ids and publish exactly one new generation.
+    let retried = Index::apply(root, &accept_move).unwrap();
+    assert_eq!(retried.state, State::Accepted);
+    assert_eq!(retried.candidate, accepted.candidate);
+    assert_eq!(retried.candidate_revision, accepted.candidate_revision);
+    assert_eq!(Index::open(root).unwrap().repository.history.len(), 3);
+    assert_eq!(Index::identity_bindings(root, None).unwrap(), after);
+    assert_eq!(Index::identity_bindings(root, Some(2)).unwrap(), before);
 }
