@@ -4,7 +4,9 @@ use super::{Cast, Document, Inspection, Mutation, Output, Perform, Policy, Query
 use crate::{
     calibration::{CalibrationProject, ReferenceImageRef},
     guard::Report,
-    identity::{migration::BindingMigration, Bindings, Group, NamedEdit, NamedTarget, Table},
+    identity::{
+        migration::BindingMigration, ActionMatch, Bindings, Group, NamedEdit, NamedTarget, Table,
+    },
     scene::{Provenance, Reference, Scene},
     shape_math::form::FormTrace,
 };
@@ -73,6 +75,11 @@ pub enum SessionCommand {
         target: NamedTarget,
         groups: Vec<Group>,
     },
+    IdentityLink {
+        base_revision: String,
+        matching: ActionMatch,
+        match_id: String,
+    },
     RestoreIdentity {
         base_revision: String,
         identity_id: String,
@@ -85,6 +92,10 @@ pub enum SessionCommand {
         revision: String,
         #[serde(default, deserialize_with = "present_target")]
         target: Option<NamedTarget>,
+    },
+    IdentityMatch {
+        revision: String,
+        matching: ActionMatch,
     },
     IdentityTrial {
         base_revision: String,
@@ -404,6 +415,7 @@ impl Session {
             | ProposeCalibration { .. }
             | SaveIdentity { .. }
             | IdentityPartition { .. }
+            | IdentityLink { .. }
             | RestoreIdentity { .. }
                 if self.draft.is_some() =>
             {
@@ -538,6 +550,22 @@ impl Session {
                 self.can_restore_identity = false;
                 Ok(output)
             }
+            IdentityLink {
+                base_revision,
+                matching,
+                match_id,
+            } => {
+                let base = self.base(&base_revision)?;
+                let bindings = self
+                    .bindings
+                    .as_ref()
+                    .ok_or("no accepted identity bindings exist for this revision")?;
+                let next = matching.apply(&base.source, &base.build, bindings, &match_id)?;
+                let output = Self::identity_output(base, Some(&next))?;
+                self.bindings = Some(next);
+                self.can_restore_identity = false;
+                Ok(output)
+            }
             RestoreIdentity {
                 base_revision,
                 identity_id,
@@ -577,6 +605,11 @@ impl Session {
                         self.bindings.as_ref(),
                     )?,
                 };
+                Ok(Output::report(value))
+            }
+            IdentityMatch { revision, matching } => {
+                let base = self.base(&revision)?;
+                let value = matching.inspect(&base.source, &base.build, self.bindings.as_ref())?;
                 Ok(Output::report(value))
             }
             IdentityTrial {

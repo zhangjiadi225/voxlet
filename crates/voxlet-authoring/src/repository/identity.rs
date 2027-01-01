@@ -1,7 +1,7 @@
 //! Read the stored edits even when the public draft receipt is compact,
 //! and attach immutable named identity bindings to exact snapshot records.
 use super::{files, Index, Snapshot};
-use crate::identity::{migration::DraftRequest, Bindings, NamedTarget};
+use crate::identity::{migration::DraftRequest, ActionMatch, Bindings, NamedTarget};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::path::Path;
 
@@ -140,6 +140,31 @@ impl Index {
             .ok_or("identity catalog must be a JSON object")?;
         object.insert("generation".into(), serde_json::json!(generation));
         Ok(catalog)
+    }
+
+    pub fn identity_match(
+        root: &Path,
+        revision: &str,
+        matching: &ActionMatch,
+    ) -> Result<serde_json::Value, String> {
+        // Inspect only the active accepted history snapshot from one index view.
+        let index = Self::open(root)?;
+        let snapshot = index.current(root)?;
+        if snapshot.report.revision != revision {
+            return Err("stale revision".into());
+        }
+        let generation = index.repository.history.len();
+        let snapshot_id = at_generation(&index, generation)?;
+        let bindings = load(root, snapshot_id, &snapshot)?;
+        let doc = snapshot.source(root)?;
+        // `reopen_for_edit` validates reopened artifacts and verifies the rest via `verify_except`.
+        let compiled = snapshot.reopen_for_edit(root, &doc)?;
+        let mut report = matching.inspect(&doc, &compiled, bindings.as_ref())?;
+        let object = report
+            .as_object_mut()
+            .ok_or("identity match report must be a JSON object")?;
+        object.insert("generation".into(), serde_json::json!(generation));
+        Ok(report)
     }
 
     pub fn identity_draft(

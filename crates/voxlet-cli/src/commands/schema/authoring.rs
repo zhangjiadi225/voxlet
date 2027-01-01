@@ -364,7 +364,7 @@ pub(crate) fn query_schema() -> Value {
             "properties":{"at":pixel,"pair":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"string"}},"expected_front":{"type":"string"}}}}
     }}});
     schema["properties"]["details"] = probe_details();
-    schema["properties"]["revision"] = json!({"type":"string","description":"For probe_region, shape_math and surface_sources, reject a different source revision."});
+    schema["properties"]["revision"] = json!({"type":"string","description":"For probe_region, shape_math, surface_sources and identity_match, reject a different source revision."});
     schema["properties"]["parts"] = json!({"type":"array","items":{"type":"string","minLength":1},"minItems":1,
         "uniqueItems":true,"description":"For surface_sources, use distinct original node IDs from one representation."});
     schema["properties"]["task"] = json!({

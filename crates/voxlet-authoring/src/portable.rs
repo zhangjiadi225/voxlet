@@ -23,6 +23,7 @@ pub fn capabilities() -> Value {
         "shape_math": crate::shape_math::KINDS,
         "shape_trial": crate::shape_math::EDIT_KINDS,
         "identity": ["grid", "groups"],
+        "identity_action_match": true,
         "identity_migration": ["edits", "reimport"],
         "identity_draft": true,
         "identity_form_coverage": true,

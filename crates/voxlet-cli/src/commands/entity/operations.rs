@@ -8,7 +8,7 @@ use std::{
 };
 use voxlet_authoring::{
     guard::Policy,
-    identity::NamedTarget,
+    identity::{ActionMatch, NamedTarget},
     query::Query,
     repository::{catalog::Search, Command, Index},
 };
@@ -156,7 +156,7 @@ pub fn dispatch(
         return Ok(response);
     }
     let mut request = request;
-    // Guard identity_catalog before any field stripping so unknown keys like `map` are rejected.
+    // Guard identity_catalog and identity_match before any field stripping so unknown keys like `map` are rejected.
     if request["op"] == "identity_catalog" {
         if draft.is_some() {
             return Err("identity_catalog reads saved history without a draft".into());
@@ -178,6 +178,21 @@ pub fn dispatch(
             _ => return Err("identity_catalog takes only op and optional target".into()),
         };
         return Index::identity_catalog(path, target.as_ref());
+    }
+    if request["op"] == "identity_match" {
+        if draft.is_some() {
+            return Err("identity_match reads saved history without a draft".into());
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct IdentityMatch {
+            #[serde(rename = "op")]
+            _op: String,
+            revision: String,
+            matching: ActionMatch,
+        }
+        let req: IdentityMatch = serde_json::from_value(request).map_err(|e| e.to_string())?;
+        return Index::identity_match(path, &req.revision, &req.matching);
     }
     let map = if request["op"] == "probe_region" {
         match request.as_object_mut().and_then(|q| q.remove("map")) {

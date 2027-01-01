@@ -231,6 +231,21 @@ impl PixelArt {
         self.palette.keys().next().map_or(1, String::len)
     }
 
+    pub(crate) fn palette_colors(&self) -> Result<BTreeMap<Vec<u8>, [u8; 4]>, String> {
+        let width = self.glyph_width();
+        if width == 0 {
+            return Err("empty palette glyph".into());
+        }
+        let mut values = BTreeMap::from([(vec![b'.'; width], [0; 4]), (vec![b' '; width], [0; 4])]);
+        for (glyph, hex) in &self.palette {
+            if glyph.len() != width || !glyph.is_ascii() || !hex.is_ascii() {
+                return Err(format!("invalid palette entry {glyph}"));
+            }
+            values.insert(glyph.as_bytes().to_vec(), super::parse_hex_rgba(hex)?);
+        }
+        Ok(values)
+    }
+
     fn prepare(&self, doc: &Document) -> Result<(Colors, Vec<usize>, Budget), String> {
         let [w, h] = self.canvas;
         let height = self.world_height.unwrap_or(h as f32);
@@ -244,21 +259,10 @@ impl PixelArt {
             .sum::<usize>();
         let budget = Budget::new(self.canvas, poses, self.layers.len())?;
         let width = self.glyph_width();
-        if width == 0 {
-            return Err("empty palette glyph".into());
-        }
-        let mut colors = Colors {
+        let colors = Colors {
             width,
-            values: BTreeMap::from([(vec![b'.'; width], [0; 4]), (vec![b' '; width], [0; 4])]),
+            values: self.palette_colors()?,
         };
-        for (glyph, hex) in &self.palette {
-            if glyph.len() != width || !glyph.is_ascii() || !hex.is_ascii() {
-                return Err(format!("invalid palette entry {glyph}"));
-            }
-            colors
-                .values
-                .insert(glyph.as_bytes().to_vec(), super::parse_hex_rgba(hex)?);
-        }
         let mut by_id = BTreeMap::new();
         for (i, layer) in self.layers.iter().enumerate() {
             let part = &layer.part;

@@ -34,7 +34,7 @@ pub use drivers::{
     AppearanceTrack, DirectionVariantMap, DriverInputSpec, DriverSpec, DriverTargetSpec,
     MaterialKey, ParamKey, ParamSpec, VisibilityKey,
 };
-pub use edit::{Change, DrawingChange, DrawingEdit, Edit};
+pub use edit::{Change, DrawingChange, DrawingEdit, Edit, SourceDrawing};
 mod motion_links;
 pub use motion_links::{LinkPoint, MotionLink};
 mod joint;

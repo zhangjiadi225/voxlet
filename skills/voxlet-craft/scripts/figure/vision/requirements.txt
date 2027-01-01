@@ -1,0 +1,4 @@
+# Optional author-side inference only, Python 3.12. The player never imports it.
+anime-face-detector==0.1.0
+onnxruntime==1.32.0
+Pillow==13.0.0

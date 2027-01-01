@@ -256,6 +256,8 @@ export interface VoxletAuthorCapabilities {
   identity_persistence?: boolean;
   /** Explicit metadata partitioning of one confirmed saved target (`identity_partition`). */
   identity_partition?: boolean;
+  /** Cross-action identity matching and linking (`identity_match`, `identity_link`). */
+  identity_action_match?: boolean;
   /** Saved-identity catalog (`identity_catalog`) and guarded named edits (`identity_trial`:
    * `'paint'`, `'deform'`, `'flow'`, `'adapt'`, `'coordinate'`, `'relay'`). Check this list
    * before sending a given edit kind; older engines only advertise the kinds they support. */
@@ -675,6 +677,65 @@ export interface VoxletIdentityPartition {
   cell_bounds: Rect;
   drawing_aliases: VoxletIdentityTarget[];
   surface_aliases: VoxletIdentityTarget[];
+}
+
+/** One requested destination slot and action beat for `identity_match` / `identity_link`.
+ * Never supplies destination cells; the compiler resolves cells from the accepted state. */
+export interface VoxletIdentityActionDestination extends Beat {
+  name: string;
+}
+
+/** Cross-action match specification pinned to an accepted `identity_id` and seed `target`. */
+export interface VoxletIdentityActionMatch {
+  identity_id: string;
+  target: VoxletIdentityTarget;
+  destinations: VoxletIdentityActionDestination[];
+}
+
+export type VoxletIdentityActionMatchMethod = 'shared_frame' | 'shared_tile' | 'unique_patch';
+
+export type VoxletIdentityActionMatchReason =
+  | 'ambiguous'
+  | 'no_match'
+  | 'hidden'
+  | 'conflict'
+  | 'insufficient_context';
+
+export interface VoxletIdentityActionMatched extends Beat {
+  name: string;
+  group: string;
+  method: VoxletIdentityActionMatchMethod;
+  offset: XY;
+  reason?: never;
+}
+
+export interface VoxletIdentityActionUnmatched extends Beat {
+  name: string;
+  group: string;
+  reason: VoxletIdentityActionMatchReason;
+  method?: never;
+  offset?: never;
+}
+
+export type VoxletIdentityActionMatchEntry =
+  | VoxletIdentityActionMatched
+  | VoxletIdentityActionUnmatched;
+
+/** Report returned by `identity_match` (portable session op or native entity query).
+ * `members` excludes the seed `target` and includes confirmed compatible exact aliases plus
+ * new targets for `relay` only when `ready` is `true` (otherwise `[]`). Native queries add
+ * `generation`. */
+export interface VoxletIdentityActionMatchReport {
+  entity_id: string;
+  revision: string;
+  identity_id: string;
+  target: VoxletIdentityTarget;
+  ready: boolean;
+  match_id: string;
+  matches: VoxletIdentityActionMatchEntry[];
+  members: VoxletIdentityTarget[];
+  /** Present on native entity queries; omitted on portable session responses. */
+  generation?: number;
 }
 
 /** Per-domain counters for `identity_trial` `flow` edits. */
@@ -1230,7 +1291,7 @@ export interface VoxletAuthorResult extends Fields {
   representations?: Record<string, Fields & { vxc_path: string; clip_ids: string[] }>;
   entity_id?: string;
   revision?: string;
-  /** Pin this accepted digest in `identity_trial` and `identity_partition`. `accept` returns the new `identity_id` when bindings migrate. */
+  /** Pin this accepted digest in `identity_trial`, `identity_partition`, `identity_match`, and `identity_link`. `accept` returns the new `identity_id` when bindings migrate. */
   identity_id?: string | null;
   bindings?: VoxletIdentityBindings | null;
   /** Confirmed saved targets from `identity_catalog` (no coordinates, materials, or tables). */
@@ -1241,6 +1302,16 @@ export interface VoxletAuthorResult extends Fields {
   appearance?: VoxletIdentityAppearance;
   /** Present on `identity_catalog` only when a single `target` is requested. */
   partition?: VoxletIdentityPartition;
+  /** Seed target echoed by `identity_match`. */
+  target?: VoxletIdentityTarget;
+  /** Whether all requested destinations matched cleanly in `identity_match` and can be linked. */
+  ready?: boolean;
+  /** Deterministic digest of an `identity_match` report to pin in `identity_link`. */
+  match_id?: string;
+  /** Per-destination outcomes returned by `identity_match`. */
+  matches?: VoxletIdentityActionMatchEntry[];
+  /** Relay-ready members (excluding seed) returned by `identity_match` when `ready` is `true`, otherwise `[]`. */
+  members?: VoxletIdentityTarget[];
   /** Compact summary from `identity_trial` (`paint`, `deform`, `flow`, `adapt`, `coordinate`, or `relay`). */
   identity_summary?: VoxletIdentityTrialSummary;
   /** Unconfirmed static REST suggestions returned by `identity_import`. */
@@ -1297,6 +1368,14 @@ export type VoxletSessionCommand =
       target: VoxletIdentityTarget;
       groups: VoxletIdentityGroup[];
     }
+  /** Inspect cross-action identity matches for one confirmed seed target on the accepted
+   * revision without writing bindings or passing destination cells. Check
+   * `capabilities.identity_action_match` before use. */
+  | { op: 'identity_match'; revision: string; matching: VoxletIdentityActionMatch }
+  /** Atomically persist verified cross-action identity bindings on the accepted revision
+   * using the exact `matching` request and `match_id` from a ready `identity_match` report.
+   * Metadata-only like `identity_partition`; returns updated `identity_id` and `bindings`. */
+  | { op: 'identity_link'; base_revision: string; matching: VoxletIdentityActionMatch; match_id: string }
   /** Read persisted explicit-group bindings for the accepted revision. */
   | { op: 'identity_bindings'; revision: string }
   /** Re-pin host-stored bindings (matching accepted `identity_id` and source history)

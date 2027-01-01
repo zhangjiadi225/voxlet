@@ -583,3 +583,165 @@ fn identity_import_matches_portable_and_requires_explicit_save() {
         .iter()
         .any(|entry| entry["target"] == sibling));
 }
+
+#[test]
+fn identity_match_and_link_roundtrip_through_mcp() {
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let path = scratch.path().join("project");
+    let mcp = |edit: bool, request: Value, draft: Option<&str>| {
+        let mut args = json!({"path": path, "request": request});
+        if let Some(id) = draft {
+            args["draft"] = json!(id);
+        }
+        let result = call(NAMES[usize::from(edit)], &args);
+        let text = result["content"][0]["text"].as_str().unwrap();
+        if result["isError"] == true {
+            Err(text.to_owned())
+        } else {
+            Ok(serde_json::from_str::<Value>(text).unwrap())
+        }
+    };
+    let read_catalog = || mcp(false, json!({"op":"identity_catalog"}), None).unwrap();
+
+    // Minimal schema 5 dual-rep fixture with an action sharing frame 0 with __rest.
+    let created = mcp(
+        true,
+        json!({"mode":"create","source":{
+            "schema_version":5,"entity_id":"tile","parts":{"face":{"role":"panel"}},
+            "actions":{"walk":{"beats_ms":[0,150]}},
+            "representations":{
+                "front":{"kind":"pixels","canvas":[8,8],"palette":{"aa":"#102030"},
+                    "layers":[{"part":"face","offset":[3,2],"frames":[["aa"]],
+                        "keys":{"walk":[{"frame":0},{"frame":0}]}}]},
+                "solid":{"kind":"surface","spacing":1,"nodes":{"face":{"patches":{"ink":{
+                    "material":{"rgb":[16,32,48]},"shape":{"kind":"points","points":{
+                        "p0_0":{"pos":[0,0,0],"normal":[0,-1,0],"radius":0.5}}}}}}}}
+            }
+        }}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(created["capabilities"]["identity_action_match"], true);
+    let base = &created["revision"];
+
+    // Save one accepted seed binding on __rest beat 0 and inspect catalog pins.
+    mcp(
+        true,
+        json!({"mode":"save_identity","operation_id":"save-seed",
+        "base_revision":base,"base_generation":1,"name":"seed","table":{
+            "entity_id":"tile","revision":base,"part":"face","pixels":"front","surface":"solid",
+            "action":"__rest","beat":0,"links":{"kind":"groups","groups":[{"id":"g",
+                "cells":[[0,0]],"particles":[{"kind":"point","patch":"ink","point_id":"p0_0"}]}]}
+        }}),
+        None,
+    )
+    .unwrap();
+    let before = read_catalog();
+    assert_eq!(
+        (
+            &before["revision"],
+            &before["generation"],
+            &before["pending"]
+        ),
+        (base, &json!(2), &json!({}))
+    );
+
+    let seed = json!({"name":"seed","group":"g"});
+    let walk = json!({"name":"walk0","group":"g"});
+    let matching = json!({
+        "identity_id": &before["identity_id"], "target": &seed,
+        "destinations": [{"name":"walk0","action":"walk","beat":0}]
+    });
+    let match_req = json!({"op":"identity_match","revision":base,"matching":&matching});
+    let link_req = |op: &str, id: &str| {
+        json!({
+            "mode":"identity_link","operation_id":op,"base_revision":base,
+            "base_generation":2,"matching":&matching,"match_id":id
+        })
+    };
+
+    // Query identity_match on accepted state and verify native generation and ready report.
+    let matched = mcp(false, match_req.clone(), None).unwrap();
+    let match_id = matched["match_id"].as_str().unwrap();
+    assert!(!match_id.is_empty());
+    assert_eq!(
+        (
+            &matched["entity_id"],
+            &matched["revision"],
+            &matched["generation"],
+            &matched["identity_id"],
+            &matched["target"],
+            &matched["ready"]
+        ),
+        (
+            &json!("tile"),
+            base,
+            &json!(2),
+            &before["identity_id"],
+            &seed,
+            &json!(true)
+        )
+    );
+    assert_eq!(
+        matched["matches"],
+        json!([{"name":"walk0","action":"walk","beat":0,"group":"g",
+        "method":"shared_frame","offset":[0,0]}])
+    );
+    assert_eq!(matched["members"], json!([&walk]));
+
+    // Reject unknown fields (including map and destination cells), draft calls, and wrong digest.
+    for key in ["extra", "map"] {
+        let mut bad = match_req.clone();
+        bad[key] = json!(true);
+        assert!(mcp(false, bad, None).is_err());
+    }
+    let mut with_cells = match_req.clone();
+    with_cells["matching"]["destinations"][0]["cells"] = json!([[0, 0]]);
+    assert!(mcp(false, with_cells, None).is_err());
+    assert!(mcp(false, match_req, Some("pending-draft")).is_err());
+    let mut link_extra = link_req("link-extra", match_id);
+    link_extra["extra"] = json!(true);
+    assert!(mcp(true, link_extra, None).is_err());
+    assert!(mcp(
+        true,
+        link_req("link-draft", match_id),
+        Some("pending-draft")
+    )
+    .is_err());
+    let wrong = if match_id == "0000000000000000" {
+        "1111111111111111"
+    } else {
+        "0000000000000000"
+    };
+    assert!(mcp(true, link_req("link-wrong", wrong), None).is_err());
+    assert_eq!(read_catalog(), before);
+    assert!(
+        mcp(false, json!({"op":"history"}), None).unwrap()["operations"]
+            .get("link-wrong")
+            .is_none()
+    );
+
+    // Persist the matched destination atomically (metadata-only, no draft).
+    let linked = mcp(true, link_req("link-walk0", match_id), None).unwrap();
+    assert_eq!(
+        (
+            &linked["active_revision"],
+            &linked["active_generation"],
+            &linked["entry"]["state"],
+            &linked["entry"]["eligible"],
+            &linked["entry"]["candidate_revision"]
+        ),
+        (base, &json!(3), &json!("accepted"), &json!(true), base)
+    );
+    let after = read_catalog();
+    assert_eq!(
+        (&after["revision"], &after["generation"], &after["pending"]),
+        (base, &json!(3), &json!({}))
+    );
+    assert!(after["identity_id"].is_string() && after["identity_id"] != before["identity_id"]);
+    let targets = after["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 2);
+    assert!(
+        targets.iter().any(|e| e["target"] == seed) && targets.iter().any(|e| e["target"] == walk)
+    );
+}

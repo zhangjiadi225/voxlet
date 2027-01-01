@@ -384,3 +384,18 @@ mod adapt;
 
 #[path = "identity/relay.rs"]
 mod relay;
+
+#[path = "identity/action_match.rs"]
+mod action_match;
+
+#[path = "identity/action_guards.rs"]
+mod action_guards;
+
+#[path = "identity/action_live.rs"]
+mod action_live;
+
+#[path = "identity/real_actions.rs"]
+mod real_actions;
+
+#[path = "identity/action_draft.rs"]
+mod action_draft;

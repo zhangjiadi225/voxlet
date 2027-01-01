@@ -69,6 +69,11 @@ export function skillLinks(markdown, file, version) {
   });
 }
 
+export function skillFile(file) {
+  return /^skills\/voxlet-[\w-]+\/(?:.+\.(md|json)|scripts\/(?:[\w-]+\/)*[\w-]+\.mjs)$/.test(file)
+    || /^skills\/voxlet-craft\/scripts\/figure\/(?:vision|paired)\/(?:[\w-]+\.py|requirements\.txt)$/.test(file);
+}
+
 export function prepareReleaseAssets(root, out, { engineOnly, requireAll, version }) {
   const pins = {};
   const temp = mkdtempSync(join(out, 'stage-'));
@@ -147,7 +152,7 @@ export function prepareReleaseAssets(root, out, { engineOnly, requireAll, versio
         if (dir) stage('@voxlet/cli', 'voxlet-' + platform + '.br', dir, [binary], [[binary]]);
       }
       const skills = execFileSync('git', ['ls-files', '-z', 'skills/'], { cwd: root, encoding: 'utf8' })
-        .split('\0').filter(file => /^skills\/voxlet-[\w-]+\/(?:.+\.(md|json)|scripts\/(?:[\w-]+\/)*[\w-]+\.mjs)$/.test(file));
+        .split('\0').filter(skillFile);
       if (!skills.includes('skills/voxlet-usage/SKILL.md') || !skills.includes('skills/voxlet-craft/SKILL.md')) {
         throw new Error('Missing core Voxlet skills');
       }

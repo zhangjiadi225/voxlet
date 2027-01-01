@@ -3,6 +3,17 @@ use super::{
     parse_hex_rgba, BTreeMap, BTreeSet, Document, DrawingChange, DrawingEdit, Representation, REST,
 };
 use crate::pipelines::sprite::parts::{PixelArt, PngTile};
+use voxlet_format::VoxletLimits;
+
+/// Decoded tile-local RGBA8 pixels for one authored drawing, including transparent cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceDrawing {
+    pub frame: usize,
+    pub tile: Option<String>,
+    pub width: usize,
+    pub height: usize,
+    pub pixels: Vec<[u8; 4]>,
+}
 
 struct SourceCells {
     frame: usize,
@@ -16,7 +27,104 @@ struct LivePixels {
     image: image::RgbaImage,
 }
 
+fn checked_pixel_count(width: usize, height: usize) -> Result<usize, String> {
+    if width == 0 || height == 0 {
+        return Err("empty source drawing".into());
+    }
+    if width > usize::from(u16::MAX) || height > usize::from(u16::MAX) {
+        return Err("source drawing dimensions exceed limits".into());
+    }
+    let count = width
+        .checked_mul(height)
+        .ok_or("source drawing dimensions overflow")?;
+    let bytes = count
+        .checked_mul(4)
+        .ok_or("source drawing exceeds byte limits")?;
+    if bytes > VoxletLimits::default().max_uncompressed_bytes {
+        return Err("source drawing exceeds byte limits".into());
+    }
+    Ok(count)
+}
+
 impl Document {
+    /// Decode one authored drawing into row-major tile-local straight RGBA8 pixels,
+    /// with fully transparent pixels canonicalized to `[0, 0, 0, 0]`.
+    pub fn source_drawing(
+        &self,
+        rep: &str,
+        part: &str,
+        action: &str,
+        beat: usize,
+    ) -> Result<SourceDrawing, String> {
+        let (frame, _) = self.source_cells(rep, part, action, beat, &[])?;
+        let Some(Representation::Pixels(art)) = self.representations.get(rep) else {
+            return Err("expected pixel art".into());
+        };
+        if let Some(live) = &art.live {
+            let layer = live
+                .layers
+                .iter()
+                .find(|l| l.part == part)
+                .ok_or("missing live layer")?;
+            let tile = layer.frames.get(frame).ok_or("missing drawing frame")?;
+            let drawing = live.tiles.get(tile).ok_or("missing drawing tile")?;
+            let image = drawing.image(art.canvas)?;
+            let width =
+                usize::try_from(image.width()).map_err(|_| "source drawing dimensions overflow")?;
+            let height = usize::try_from(image.height())
+                .map_err(|_| "source drawing dimensions overflow")?;
+            let count = checked_pixel_count(width, height)?;
+            let mut pixels = Vec::with_capacity(count);
+            pixels.extend(
+                image
+                    .pixels()
+                    .map(|p| if p.0[3] == 0 { [0; 4] } else { p.0 }),
+            );
+            return Ok(SourceDrawing {
+                frame,
+                tile: Some(tile.clone()),
+                width,
+                height,
+                pixels,
+            });
+        }
+        let mut layers = art.layers.iter().filter(|l| l.part == part);
+        let layer = layers.next().ok_or("missing layer")?;
+        if layers.next().is_some() {
+            return Err("ambiguous pixel layer".into());
+        }
+        let rows = layer.frames.get(frame).ok_or("missing source frame")?;
+        let palette = art.palette_colors()?;
+        let glyph_width = art.glyph_width();
+        let height = rows.len();
+        let row_bytes = rows.first().map_or(0, String::len);
+        if height == 0
+            || row_bytes == 0
+            || !row_bytes.is_multiple_of(glyph_width)
+            || rows.iter().any(|row| row.len() != row_bytes)
+        {
+            return Err("ragged or empty source drawing".into());
+        }
+        let width = row_bytes / glyph_width;
+        let count = checked_pixel_count(width, height)?;
+        let mut pixels = Vec::with_capacity(count);
+        for row in rows {
+            for glyph in row.as_bytes().chunks_exact(glyph_width) {
+                let &rgba = palette
+                    .get(glyph)
+                    .ok_or("unknown glyph in source drawing")?;
+                pixels.push(if rgba[3] == 0 { [0; 4] } else { rgba });
+            }
+        }
+        Ok(SourceDrawing {
+            frame,
+            tile: None,
+            width,
+            height,
+            pixels,
+        })
+    }
+
     /// Resolve the source frame and return straight RGBA in the supplied cell order.
     /// An empty selection validates the drawing alone for implicit grid bindings.
     pub fn source_cells(

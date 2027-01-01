@@ -74,6 +74,37 @@ impl Bindings {
         Ok(())
     }
 
+    /// Add one or more new confirmed binding slots in one atomic generation without overwriting.
+    pub(super) fn linked(
+        &self,
+        additions: Vec<(String, Table)>,
+        doc: &Document,
+        build: &Compilation,
+    ) -> Result<Self, String> {
+        self.validate(doc, build)?;
+        if additions.is_empty() {
+            return Err("identity link requires at least one new binding".into());
+        }
+        let mut next = self.clone();
+        next.previous_id = Some(self.id()?);
+        next.transition_id = None;
+        for (name, table) in additions {
+            check_name(&name)?;
+            if self.tables.contains_key(&name) {
+                return Err(format!("identity binding {name} already exists"));
+            }
+            if self.pending.contains_key(&name) {
+                return Err(format!("identity binding {name} is pending"));
+            }
+            if next.tables.contains_key(&name) {
+                return Err(format!("duplicate identity binding {name}"));
+            }
+            validate_table(&table, doc, build)?;
+            next.tables.insert(name, table);
+        }
+        Ok(next)
+    }
+
     fn check_header(&self, entity_id: &str, revision: &str) -> Result<(), String> {
         if self.entity_id != entity_id || self.revision != revision {
             return Err("identity bindings belong to a different entity or revision".into());
@@ -135,7 +166,7 @@ fn check_optional_hex_id(id: Option<&str>, error: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn check_name(name: &str) -> Result<(), String> {
+pub(super) fn check_name(name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err("identity binding name must not be blank".into());
     }

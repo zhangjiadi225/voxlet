@@ -1,5 +1,6 @@
 //! Bidirectional source lookup and guarded color proposals. No render indices,
 //! camera coordinates or geometric correspondence guesses are persisted.
+mod action;
 mod bindings;
 mod deform;
 mod flow;
@@ -10,6 +11,7 @@ pub mod migration;
 mod named;
 mod partition;
 mod surface;
+pub use action::{ActionDestination, ActionMatch};
 pub use bindings::Bindings;
 pub use import::{suggest_import, ImportRegion};
 pub use links::{Group, Links, Selector, Table};

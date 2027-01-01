@@ -138,6 +138,12 @@ pub enum Request {
         target: crate::identity::NamedTarget,
         groups: Vec<crate::identity::Group>,
     },
+    /// Link confirmed cross-action identity bindings matched from one accepted seed.
+    IdentityLink {
+        base_generation: usize,
+        matching: crate::identity::ActionMatch,
+        match_id: String,
+    },
     /// Save an independent calibration revision without rebuilding playback bundles.
     SaveCalibration {
         project: CalibrationProject,
