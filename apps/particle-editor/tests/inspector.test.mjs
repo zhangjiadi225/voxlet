@@ -108,7 +108,11 @@ function makeBaseMeta() {
   };
 }
 
-function createHarness(t, meta = makeBaseMeta()) {
+async function flushMicrotasks(turns = 6) {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+}
+
+function createHarness(t, meta = makeBaseMeta(), options = {}) {
   const prevDocument = globalThis.document;
   const prevWindow = globalThis.window;
   const elements = new Map();
@@ -160,15 +164,20 @@ function createHarness(t, meta = makeBaseMeta()) {
 
   const listeners = [];
   const sent = [];
-  const notes = [];
+  const pending = [];
+
+  function emitUpdate(reply, op = null, source = null) {
+    ctx.state = reply;
+    for (const fn of [...listeners]) {
+      fn(reply, op, source);
+    }
+  }
 
   const ctx = {
     meta,
     state: meta,
     bitmap: null,
-    note(message, isError = false) {
-      notes.push({ message, isError });
-    },
+    note() {},
     onUpdate(fn) {
       listeners.push(fn);
       return () => {
@@ -176,8 +185,22 @@ function createHarness(t, meta = makeBaseMeta()) {
         if (idx >= 0) listeners.splice(idx, 1);
       };
     },
-    async send(req) {
+    async send(req, wantFrame = true, source = null) {
       sent.push(req);
+      if (options.deferSend) {
+        return new Promise((resolve, reject) => {
+          pending.push({
+            req,
+            wantFrame,
+            source,
+            resolve(reply, { emit = true, op = req?.op ?? null, replySource = source } = {}) {
+              if (emit) emitUpdate(reply, op, replySource);
+              resolve(reply);
+            },
+            reject,
+          });
+        });
+      }
       return ctx.state;
     },
     getLayer() {
@@ -194,23 +217,15 @@ function createHarness(t, meta = makeBaseMeta()) {
         motion: null,
       };
     },
-    async applyLayer(layer) {
-      sent.push({ op: "apply", layers: [layer] });
-      return ctx.state;
+    async applyLayer(layer, source = null) {
+      return ctx.send({ op: "apply", layers: [layer] }, true, source);
     },
   };
-
-  function emitUpdate(reply) {
-    ctx.state = reply;
-    for (const fn of listeners) {
-      fn(reply);
-    }
-  }
 
   setupInspector(ctx);
   assert.ok(listeners.length > 0, "setupInspector must register an onUpdate listener");
 
-  return { elements, ctx, emitUpdate, sent, notes, window: globalThis.window };
+  return { elements, ctx, emitUpdate, sent, pending, window: globalThis.window };
 }
 
 test("populates object-format meta.channels and meta.parts and selects parts", (t) => {
@@ -603,4 +618,186 @@ test("reconciles deferred state update after pointerdown on slider and pointerup
   mockWindow.dispatch("pointerup");
   assert.equal(Number(elements.get("radius").value), 90);
   assert.equal(elements.get("remove").disabled, true);
+});
+
+function makeHeadState(meta, base = 0, layers = []) {
+  return {
+    ...meta,
+    base,
+    can_undo: base > 0,
+    layers,
+    selection: {
+      key: structuredClone(meta.parts.head),
+      rgba: [64, 140, 230, 255],
+      projection: { xy: [32, 24], sample_xy: [32, 24], part: "head", visible: true, occluded_by: null, residual: 0 },
+    },
+  };
+}
+
+test("commits latest slider value B after same-source reply for A arrives before pointerup and change", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const meta = makeBaseMeta();
+  const { elements, emitUpdate, pending, window: mockWindow } = createHarness(t, meta, { deferSend: true });
+  const headLayer = (radius) => ({
+    key: structuredClone(meta.parts.head), radius, color: null,
+    shape: { offset: [4, 0], scale: [1, 1], angle: 0 }, motion: null,
+  });
+
+  emitUpdate(makeHeadState(meta, 1, [headLayer(60)]), "describe", null);
+  const radiusEl = elements.get("radius");
+  assert.equal(Number(radiusEl.value), 60);
+
+  // Drag slider to A and let the debounced apply fire.
+  radiusEl.dispatch("pointerdown");
+  radiusEl.value = "80";
+  radiusEl.dispatch("input");
+  t.mock.timers.tick(500);
+
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].req.op, "apply");
+  assert.equal(pending[0].req.layers[0].radius, 80);
+  assert.equal("source" in pending[0].req, false);
+
+  // Continue dragging to B while A is in flight; same-source reply for A must not overwrite B.
+  radiusEl.value = "100";
+  radiusEl.dispatch("input");
+  assert.equal(pending.length, 1);
+
+  pending[0].resolve(makeHeadState(meta, 2, [headLayer(80)]));
+  await flushMicrotasks();
+  assert.equal(Number(radiusEl.value), 100);
+
+  // Playback step tick carrying A's revision while B is still pending must not reset B.
+  emitUpdate({ ...makeHeadState(meta, 2, [headLayer(80)]), time: 0.25 }, "step", null);
+  assert.equal(Number(radiusEl.value), 100);
+
+  // Releasing pointer and firing change must commit B without reverting to A.
+  radiusEl.dispatch("pointerup");
+  mockWindow.dispatch("pointerup");
+  assert.equal(Number(radiusEl.value), 100);
+
+  radiusEl.dispatch("change");
+  await flushMicrotasks();
+  assert.equal(pending.length, 2);
+  assert.equal(pending[1].req.op, "apply");
+  assert.equal(pending[1].req.layers[0].radius, 100);
+
+  pending[1].resolve(makeHeadState(meta, 3, [headLayer(100)]));
+  await flushMicrotasks();
+  t.mock.timers.tick(500);
+  assert.equal(pending.length, 2);
+  assert.equal(Number(radiusEl.value), 100);
+});
+
+test("flushInspector applies pending color input before debounce timer and propagates failures", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const meta = makeBaseMeta();
+  const { elements, ctx, emitUpdate, pending } = createHarness(t, meta, { deferSend: true });
+
+  assert.equal(typeof ctx.flushInspector, "function");
+  emitUpdate(makeHeadState(meta, 1), "describe", null);
+
+  // Flushing with no pending edits is a no-op.
+  await ctx.flushInspector();
+  assert.equal(pending.length, 0);
+
+  // Color input schedules a debounced apply; flushInspector must send it immediately and await completion.
+  const colorEl = elements.get("color");
+  colorEl.value = "#ff3366";
+  colorEl.dispatch("input");
+  assert.equal(pending.length, 0);
+
+  let flushed = false;
+  const flushPromise = ctx.flushInspector().then(() => { flushed = true; });
+  await flushMicrotasks();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].req.op, "apply");
+  assert.deepEqual(pending[0].req.layers[0].color.rgb, [255, 51, 102]);
+  assert.equal(flushed, false);
+
+  pending[0].resolve(makeHeadState(meta, 2, [structuredClone(pending[0].req.layers[0])]));
+  await flushPromise;
+  assert.equal(flushed, true);
+
+  // Advancing past the debounce window must not send a duplicate apply.
+  t.mock.timers.tick(500);
+  await flushMicrotasks();
+  assert.equal(pending.length, 1);
+
+  // A failed apply during flushInspector must reject so callers can abort save.
+  colorEl.value = "#11aa44";
+  colorEl.dispatch("input");
+  const failedFlush = ctx.flushInspector();
+  await flushMicrotasks();
+  assert.equal(pending.length, 2);
+  assert.deepEqual(pending[1].req.layers[0].color.rgb, [17, 170, 68]);
+
+  pending[1].reject(new Error("apply failed"));
+  await assert.rejects(failedFlush, /apply failed/);
+});
+
+test("cancels pending input and resyncs form when load switches to the same key", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const meta = makeBaseMeta();
+  const { elements, ctx, emitUpdate, sent } = createHarness(t, meta, { deferSend: true });
+
+  emitUpdate(makeHeadState(meta, 0), "describe", null);
+
+  // Queue a debounced color edit on head without letting the timer fire.
+  const colorEl = elements.get("color");
+  colorEl.value = "#ff00aa";
+  colorEl.dispatch("input");
+  assert.equal(sent.length, 0);
+
+  // Load another project that lands on the same selection key and base revision.
+  const loadedLayer = {
+    key: structuredClone(meta.parts.head), radius: 55,
+    color: { rgb: [30, 180, 90], scope: "point", mix: 0.8, tint: false }, shape: null, motion: null,
+  };
+  emitUpdate(makeHeadState(meta, 0, [loadedLayer]), "load", null);
+
+  assert.equal(colorEl.value, "#1eb45a");
+  assert.equal(Number(elements.get("radius").value), 55);
+  assert.equal(elements.get("colorOn").checked, true);
+
+  // Neither the old debounce timer nor flushInspector may submit the stale edit.
+  t.mock.timers.tick(500);
+  await ctx.flushInspector();
+  await flushMicrotasks();
+  assert.equal(sent.length, 0);
+});
+
+test("re-applies A when user reverts from in-flight B back to current A", async (t) => {
+  const meta = makeBaseMeta();
+  const { elements, emitUpdate, pending } = createHarness(t, meta, { deferSend: true });
+  const headLayer = (radius) => ({
+    key: structuredClone(meta.parts.head), radius, color: null,
+    shape: { offset: [4, 0], scale: [1, 1], angle: 0 }, motion: null,
+  });
+
+  emitUpdate(makeHeadState(meta, 1, [headLayer(60)]), "describe", null);
+  const radiusEl = elements.get("radius");
+  assert.equal(Number(radiusEl.value), 60);
+
+  // Commit B while keeping its apply request in flight.
+  radiusEl.value = "80";
+  radiusEl.dispatch("change");
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].req.layers[0].radius, 80);
+
+  // Immediately revert back to A before B replies; must not deduplicate against stale state A.
+  radiusEl.value = "60";
+  radiusEl.dispatch("change");
+  assert.equal(pending.length, 2);
+  assert.equal(pending[1].req.op, "apply");
+  assert.equal(pending[1].req.layers[0].radius, 60);
+
+  // Same-source reply for B must not overwrite the newer in-flight A.
+  pending[0].resolve(makeHeadState(meta, 2, [headLayer(80)]));
+  await flushMicrotasks();
+  assert.equal(Number(radiusEl.value), 60);
+
+  pending[1].resolve(makeHeadState(meta, 3, [headLayer(60)]));
+  await flushMicrotasks();
+  assert.equal(Number(radiusEl.value), 60);
 });

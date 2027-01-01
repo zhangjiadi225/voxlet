@@ -468,10 +468,17 @@ function createDomHarness() {
   };
 }
 
+function makeCancelledError(message = "Request cancelled") {
+  const err = new Error(message);
+  err.cancelled = true;
+  return err;
+}
+
 function createMockContext() {
   const listeners = new Set();
   const sent = [];
   const notes = [];
+  let sendInterceptor = null;
 
   let serverState = {
     ok: true,
@@ -505,7 +512,11 @@ function createMockContext() {
       };
     },
 
-    emit(reply, op) {
+    setSendInterceptor(fn) {
+      sendInterceptor = typeof fn === "function" ? fn : null;
+    },
+
+    emit(reply, op, source = null) {
       const snapshot = structuredClone(reply);
       serverState = structuredClone(reply);
       if (op === "describe") {
@@ -513,13 +524,22 @@ function createMockContext() {
       }
       ctx.state = snapshot;
       for (const fn of listeners) {
-        fn(snapshot, op);
+        fn(snapshot, op, source);
       }
     },
 
-    async send(request, wantFrame = true) {
+    async send(request, wantFrame = true, source = null) {
       const reqCopy = structuredClone(request);
-      sent.push({ request: reqCopy, wantFrame: Boolean(wantFrame) });
+      if (sendInterceptor) {
+        const handled = await sendInterceptor(reqCopy, {
+          wantFrame: Boolean(wantFrame),
+          source,
+        });
+        if (handled === true) {
+          return ctx.state;
+        }
+      }
+      sent.push({ request: reqCopy, wantFrame: Boolean(wantFrame), source });
 
       if (reqCopy.op === "adjust") {
         if (typeof reqCopy.wind === "number") {
@@ -550,7 +570,7 @@ function createMockContext() {
       const reply = structuredClone(serverState);
       ctx.state = reply;
       for (const fn of listeners) {
-        fn(reply, reqCopy.op);
+        fn(reply, reqCopy.op, source);
       }
       return reply;
     },
@@ -722,4 +742,165 @@ test("transport backfills wind/mood/presets, uses adjust for blink and wind, and
     1,
     `expected pose intent.weights.joy to be 1, got ${JSON.stringify(poseReq.intent)}`,
   );
+});
+
+function makeState(overrides = {}) {
+  return {
+    ok: true,
+    asset: "test-asset",
+    base: 1,
+    time: 1.0,
+    can_undo: false,
+    can_redo: false,
+    layers: [],
+    controls: { yaw: 0.25, blink_l: 0, blink_r: 0 },
+    selection: null,
+    wind: 0,
+    blink: 0,
+    mood: "",
+    ...overrides,
+  };
+}
+
+async function setupLoadedTransport(t, loadOverrides = {}) {
+  const dom = createDomHarness();
+  t.after(() => dom.restore());
+
+  const { setupTransport } = await import("../transport.js");
+  const ctx = createMockContext();
+  setupTransport(ctx);
+
+  ctx.emit(
+    makeState({
+      ...(loadOverrides.asset ? { asset: loadOverrides.asset } : {}),
+      base: 0,
+      time: 0,
+      size: [64, 64],
+      parts: {},
+      channels: { yaw: [-1, 1], blink_l: [0, 1], blink_r: [0, 1] },
+      presets: ["joy", "focus"],
+    }),
+    "describe",
+  );
+  ctx.emit(makeState(loadOverrides), "load");
+  return { dom, ctx };
+}
+
+function interceptCancel(ctx, predicate, { emitState, emitOp, message } = {}) {
+  const cancelled = [];
+  ctx.setSendInterceptor((req) => {
+    if (!predicate(req)) return;
+    cancelled.push(req);
+    ctx.setSendInterceptor(null);
+    if (emitState) ctx.emit(emitState, emitOp);
+    throw makeCancelledError(message);
+  });
+  return cancelled;
+}
+
+test("cancelled queued wind adjust and mood pose recover on next frame after undo", async (t) => {
+  const { dom, ctx } = await setupLoadedTransport(t, { can_undo: true });
+
+  // Cancel one queued unsent user wind adjust behind undo (same generation).
+  const cancelledWind = interceptCancel(
+    ctx,
+    (req) => req.op === "adjust" && typeof req.wind === "number",
+    {
+      emitState: makeState({ base: 2, can_undo: false, can_redo: true }),
+      emitOp: "undo",
+      message: "Cancelled queued wind adjust by undo",
+    },
+  );
+
+  dom.elements.wind.value = "0.62";
+  dom.elements.wind.dispatchEvent({ type: "input" });
+  await dom.stepRaf(33);
+
+  assert.equal(cancelledWind.length, 1);
+  assert.ok(Math.abs(cancelledWind[0].wind - 0.62) < 1e-6);
+  assert.equal(ctx.sent.length, 0, "cancelled wind adjust must not reach server or trigger step");
+  assert.ok(dom.pendingRafCount() > 0, "transport must schedule next frame to recover wind");
+
+  // Next frame must recover the preserved wind intent and send adjust + step.
+  await dom.stepRaf(33);
+
+  const windReqs = ctx.sent.map((entry) => entry.request);
+  assert.equal(windReqs.some((req) => req.op === "pose"), false);
+  const recoveredWind = windReqs.find((req) => req.op === "adjust" && typeof req.wind === "number");
+  assert.ok(recoveredWind && Math.abs(recoveredWind.wind - 0.62) < 1e-6);
+  assert.ok(windReqs.some((req) => req.op === "step"));
+  assert.ok(Math.abs(Number(dom.elements.wind.value) - 0.62) < 1e-6);
+
+  // Cancel one queued unsent user mood pose behind undo (same generation).
+  const moodStart = ctx.sent.length;
+  const cancelledMood = interceptCancel(ctx, (req) => req.op === "pose", {
+    emitState: { ...ctx.state, base: 3, can_undo: false, can_redo: true },
+    emitOp: "undo",
+    message: "Cancelled queued mood pose by undo",
+  });
+
+  dom.elements.mood.value = "joy";
+  dom.elements.mood.dispatchEvent({ type: "change" });
+  await dom.stepRaf(33);
+
+  assert.equal(cancelledMood.length, 1);
+  assert.equal(cancelledMood[0].intent?.weights?.joy, 1);
+  assert.equal(ctx.sent.length, moodStart, "cancelled mood pose must not reach server or step");
+  assert.ok(dom.pendingRafCount() > 0, "transport must schedule next frame to recover mood");
+
+  // Next frame must recover the preserved mood intent and send pose + step.
+  await dom.stepRaf(33);
+
+  const moodReqs = ctx.sent.slice(moodStart).map((entry) => entry.request);
+  const recoveredPose = moodReqs.find((req) => req.op === "pose");
+  assert.equal(recoveredPose?.intent?.weights?.joy, 1);
+  assert.ok(moodReqs.some((req) => req.op === "step"));
+});
+
+test("cancelled queued wind adjust and mood pose do not leak old state after real load", async (t) => {
+  const { dom, ctx } = await setupLoadedTransport(t, { asset: "project-a", wind: 0.1 });
+
+  // Case 1: load publishes before the queued wind adjust rejects with err.cancelled = true.
+  const cancelledWind = interceptCancel(
+    ctx,
+    (req) => req.op === "adjust" && typeof req.wind === "number",
+    {
+      emitState: makeState({ asset: "project-b", base: 10, time: 2.5, wind: -0.3, mood: "joy" }),
+      emitOp: "load",
+      message: "Cancelled queued wind adjust by load",
+    },
+  );
+
+  dom.elements.wind.value = "0.85";
+  dom.elements.wind.dispatchEvent({ type: "input" });
+  await dom.stepRaf(33);
+  await dom.stepRaf(33);
+  await dom.stepRaf(33);
+
+  assert.equal(cancelledWind.length, 1);
+  assert.equal(ctx.sent.length, 0, "real load must not resend old project wind or step");
+  assert.equal(dom.pendingRafCount(), 0);
+  assert.ok(Math.abs(Number(dom.elements.wind.value) - -0.3) < 1e-6);
+  assert.equal(dom.elements.mood.value, "joy");
+  assert.equal(dom.elements.clock.textContent, "2.50s");
+
+  // Case 2: queued mood pose rejects with err.cancelled = true right before load publishes.
+  const cancelledMood = interceptCancel(ctx, (req) => req.op === "pose", {
+    message: "Cancelled queued mood pose ahead of load",
+  });
+
+  dom.elements.mood.value = "focus";
+  dom.elements.mood.dispatchEvent({ type: "change" });
+  await dom.stepRaf(33);
+  assert.equal(cancelledMood.length, 1);
+
+  ctx.emit(makeState({ asset: "project-c", base: 20, time: 4.0, wind: 0.15, mood: "" }), "load");
+  await dom.stepRaf(33);
+  await dom.stepRaf(33);
+
+  assert.equal(ctx.sent.length, 0, "real load must discard deferred mood intent");
+  assert.equal(dom.pendingRafCount(), 0);
+  assert.equal(dom.elements.mood.value, "");
+  assert.ok(Math.abs(Number(dom.elements.wind.value) - 0.15) < 1e-6);
+  assert.equal(dom.elements.clock.textContent, "4.00s");
 });

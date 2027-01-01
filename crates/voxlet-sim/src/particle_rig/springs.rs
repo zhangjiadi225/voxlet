@@ -163,6 +163,8 @@ impl Dynamics {
         if !self.matches_spec(spec) {
             self.compile(spec);
             self.sample_targets(pose, wind);
+            // Seed the first-sample baseline so order-1/2 terms do not inject a
+            // synthetic impulse from zero before an actual input change occurs.
             self.prev_sig.copy_from_slice(&self.target_sig);
             self.prev_vel.fill(0.0);
             self.x.fill(0.0);
@@ -513,6 +515,54 @@ mod tests {
         assert_eq!(step_count(f64::from(1.0_f32 / 120.0_f32) + 1e-5), 2);
         assert_eq!(step_count(f64::from(1.0_f32 / 60.0_f32) + 1e-5), 3);
         assert_eq!(step_count(f64::from(1.0_f32 / 30.0_f32) + 1e-5), 5);
+    }
+
+    #[test]
+    fn first_nonzero_sample_sets_baseline_without_impulse() {
+        let spec = test_spec(vec![
+            Spring {
+                channel: "s_vel".to_string(),
+                omega: 8.0,
+                zeta: 0.35,
+                terms: vec![Term {
+                    source: "in0".to_string(),
+                    order: 1,
+                    absolute: false,
+                    gain: 0.5,
+                }],
+            },
+            Spring {
+                channel: "s_acc".to_string(),
+                omega: 8.0,
+                zeta: 0.35,
+                terms: vec![Term {
+                    source: "in0".to_string(),
+                    order: 2,
+                    absolute: false,
+                    gain: 0.05,
+                }],
+            },
+        ]);
+
+        let mut dyn_state = Dynamics::default();
+        let mut pose = Values::new();
+        pose.insert("in0".to_string(), 0.75);
+
+        // First non-zero sample seeds prev_sig with zero velocity, so order-1/2
+        // springs must not receive a synthetic impulse from 0.
+        let first = dyn_state.advance(&spec, &pose, 0.0, 1.0 / 30.0);
+        assert_eq!(first["s_vel"], 0.0);
+        assert_eq!(first["s_acc"], 0.0);
+
+        let steady = dyn_state.advance(&spec, &pose, 0.0, 1.0 / 30.0);
+        assert_eq!(steady["s_vel"], 0.0);
+        assert_eq!(steady["s_acc"], 0.0);
+
+        // A subsequent input change must excite both order-1 and order-2 springs.
+        pose.insert("in0".to_string(), 1.0);
+        let changed = dyn_state.advance(&spec, &pose, 0.0, 1.0 / 30.0);
+        assert!(changed["s_vel"] > 0.0);
+        assert!(changed["s_acc"] > 0.0);
     }
 
     fn coupled_test_spec() -> Spec {

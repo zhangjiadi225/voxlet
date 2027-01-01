@@ -262,6 +262,7 @@ export function setupTransport(ctx) {
     const blinkActive = Boolean(blinkSeq);
     const blinkStepIndex = blinkActive ? blinkSeq.index : -1;
     const sendPose = moodDirty;
+    const hadWindDirty = windDirty;
     const releaseBlink = playing && !blinkActive && needsBlinkRelease;
     // Pose already carries wind; only send wind via adjust when not issuing a pose change.
     const sendWind = windDirty && !sendPose;
@@ -288,6 +289,8 @@ export function setupTransport(ctx) {
 
     const intent = sendPose ? buildPoseIntent(useTransition) : null;
     const tickGen = generation;
+    let poseSent = false;
+    let adjustSent = false;
 
     if (sendPose) {
       moodDirty = false;
@@ -308,6 +311,7 @@ export function setupTransport(ctx) {
           schedule();
           return;
         }
+        poseSent = true;
       }
       if (adjustReq) {
         await ctx.send(adjustReq, false);
@@ -316,40 +320,58 @@ export function setupTransport(ctx) {
           schedule();
           return;
         }
+        adjustSent = true;
         if (releaseBlink) {
           needsBlinkRelease = false;
+        }
+        if (blinkActive && blinkSeq && blinkSeq.index === blinkStepIndex) {
+          blinkSeq.index += 1;
+          if (blinkSeq.index >= blinkSeq.steps.length) {
+            blinkSeq = null;
+            syncUI();
+          }
         }
       }
       await ctx.send({ op: "step", dt }, true);
 
-      if (tickGen === generation && blinkActive && blinkSeq && blinkSeq.index === blinkStepIndex) {
-        blinkSeq.index += 1;
-        if (blinkSeq.index >= blinkSeq.steps.length) {
-          blinkSeq = null;
-          syncUI();
-        }
-      }
       inFlight = false;
       schedule();
-    } catch (_err) {
+    } catch (err) {
       inFlight = false;
-      if (tickGen === generation) {
-        playing = false;
-        moodDirty = false;
-        windDirty = false;
-        pendingTransition = 0;
-        settleUntil = 0;
-        lastTickAt = 0;
-        if (blinkSeq) {
-          blinkSeq = null;
-        }
-        if (isPositiveBlink(ctx.state?.blink)) {
-          needsBlinkRelease = true;
-        }
-        syncUI();
-      } else {
+      if (tickGen !== generation) {
         schedule();
+        return;
       }
+      if (err && err.cancelled) {
+        // Queue cancellation from undo/redo: keep playback and latest user intent,
+        // and only restore unsent flags so already-succeeded ops are not replayed.
+        if (sendPose && !poseSent) {
+          moodDirty = true;
+          if (hadWindDirty) {
+            windDirty = true;
+          }
+          if (useTransition > 0 && !reducedMotion.matches) {
+            pendingTransition = Math.max(pendingTransition, useTransition);
+          }
+        } else if (sendWind && !adjustSent) {
+          windDirty = true;
+        }
+        schedule();
+        return;
+      }
+      playing = false;
+      moodDirty = false;
+      windDirty = false;
+      pendingTransition = 0;
+      settleUntil = 0;
+      lastTickAt = 0;
+      if (blinkSeq) {
+        blinkSeq = null;
+      }
+      if (isPositiveBlink(ctx.state?.blink)) {
+        needsBlinkRelease = true;
+      }
+      syncUI();
     }
   }
 

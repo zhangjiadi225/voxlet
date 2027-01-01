@@ -270,6 +270,7 @@ export function setupInspector(ctx) {
   }
 
   const swatches = Array.from(document.querySelectorAll("[data-color]"));
+  const inspectorSource = Symbol("inspector");
 
   let lastSyncedKey = null;
   let lastSyncedBase = null;
@@ -278,6 +279,8 @@ export function setupInspector(ctx) {
   let lastLayersKey = null;
   let isPointerEditing = false;
   let pendingApply = null;
+  let editGeneration = 0;
+  const inFlightEdits = [];
   let lastSentSignature = "";
   let tintTouchedByUser = false;
   let syncedLayer = null;
@@ -513,16 +516,75 @@ export function setupInspector(ctx) {
     }
   }
 
+  function hasUnrepliedOwnEdits() {
+    return inFlightEdits.some(
+      (entry) => !entry.replied && entry.generation === editGeneration,
+    );
+  }
+
+  function latestCurrentInFlightEdit() {
+    for (let i = inFlightEdits.length - 1; i >= 0; i -= 1) {
+      if (inFlightEdits[i].generation === editGeneration) {
+        return inFlightEdits[i];
+      }
+    }
+    return null;
+  }
+
+  function markNextOwnEditReplied() {
+    for (const entry of inFlightEdits) {
+      if (!entry.replied) {
+        entry.replied = true;
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  function sendInspectorEdit(sendFn) {
+    const entry = {
+      generation: editGeneration,
+      replied: false,
+      promise: null,
+    };
+    const promise = (async () => {
+      try {
+        return await sendFn();
+      } catch (err) {
+        if (
+          !err?.cancelled &&
+          !entry.replied &&
+          entry.generation === editGeneration &&
+          inFlightEdits[inFlightEdits.length - 1] === entry
+        ) {
+          // Reset signature so user can retry after an error.
+          lastSentSignature = "";
+        }
+        throw err;
+      } finally {
+        const idx = inFlightEdits.indexOf(entry);
+        if (idx !== -1) {
+          inFlightEdits.splice(idx, 1);
+        }
+      }
+    })();
+    entry.promise = promise;
+    inFlightEdits.push(entry);
+    // Mark as handled so fire-and-forget UI edits never emit unhandledrejection,
+    // while flushInspector() awaiting entry.promise still observes rejections.
+    promise.catch(() => {});
+    return promise;
+  }
+
   async function commitForm(prioritySource = "radius", expected = null) {
     clearPendingApply();
     const sel = ctx.state?.selection;
     if (!sel?.key) return;
 
     const currentKey = keyId(sel.key);
-    const currentBase = ctx.state?.base ?? null;
     if (
       expected &&
-      (currentKey !== expected.keyId || currentBase !== expected.base)
+      (currentKey !== expected.keyId || editGeneration !== expected.generation)
     ) {
       return;
     }
@@ -532,15 +594,15 @@ export function setupInspector(ctx) {
     if (!layer) return;
 
     const existing = findExistingLayer(sel.key);
+    const inFlight = hasUnrepliedOwnEdits();
     if (!layer.color && !layer.shape && !layer.motion) {
-      // Server rejects empty layers; remove existing layer if present.
-      if (existing) {
+      // Server rejects empty layers; remove existing or queued layer if present.
+      const hasLayer = inFlight ? lastSentSignature !== "" : Boolean(existing);
+      if (hasLayer) {
         lastSentSignature = "";
-        try {
-          await ctx.send({ op: "remove", key: sel.key });
-        } catch {
-          // ctx.send already reports errors via ctx.note.
-        }
+        await sendInspectorEdit(() =>
+          ctx.send({ op: "remove", key: sel.key }, true, inspectorSource),
+        );
       } else {
         syncIfOutOfDate();
       }
@@ -549,39 +611,68 @@ export function setupInspector(ctx) {
 
     const signature = canonicalLayerSignature(layer);
     const existingSignature = existing ? canonicalLayerSignature(existing) : "";
-    if (signature === lastSentSignature || signature === existingSignature) {
+    // Only deduplicate against ctx.state when no own edit is awaiting a reply;
+    // otherwise ctx.state may lag behind a newer queued edit (e.g. A -> B -> A).
+    if (
+      signature === lastSentSignature ||
+      (!inFlight && signature === existingSignature)
+    ) {
       lastSentSignature = signature;
       syncIfOutOfDate();
       return;
     }
     lastSentSignature = signature;
 
-    try {
-      await ctx.applyLayer(layer);
-    } catch {
-      // Reset signature so user can retry after an error.
-      lastSentSignature = "";
-    }
+    await sendInspectorEdit(() =>
+      ctx.applyLayer(layer, inspectorSource),
+    );
   }
 
   function scheduleLiveApply(prioritySource) {
     clearPendingApply();
     const expectedKey = keyId(ctx.state?.selection?.key);
-    const expectedBase = ctx.state?.base ?? null;
     if (!expectedKey) return;
+    const expectedGeneration = editGeneration;
 
     const timer = setTimeout(() => {
       const bound = pendingApply;
       pendingApply = null;
       if (!bound) return;
       const curKey = keyId(ctx.state?.selection?.key);
-      const curBase = ctx.state?.base ?? null;
-      if (curKey !== bound.keyId || curBase !== bound.base) return;
-      void commitForm(prioritySource, { keyId: bound.keyId, base: bound.base });
+      if (curKey !== bound.keyId || editGeneration !== bound.generation) return;
+      void commitForm(bound.prioritySource, {
+        keyId: bound.keyId,
+        generation: bound.generation,
+      }).catch(() => {});
     }, LIVE_DEBOUNCE_MS);
 
-    pendingApply = { timer, keyId: expectedKey, base: expectedBase };
+    pendingApply = {
+      timer,
+      keyId: expectedKey,
+      generation: expectedGeneration,
+      prioritySource,
+    };
   }
+
+  ctx.flushInspector = async () => {
+    while (true) {
+      if (pendingApply !== null) {
+        const bound = pendingApply;
+        clearPendingApply();
+        await commitForm(bound.prioritySource, {
+          keyId: bound.keyId,
+          generation: bound.generation,
+        });
+        continue;
+      }
+      const latest = latestCurrentInFlightEdit();
+      if (latest) {
+        await latest.promise;
+        continue;
+      }
+      break;
+    }
+  };
 
   function populatePartsSelect(meta) {
     if (!els.part) return;
@@ -891,12 +982,16 @@ export function setupInspector(ctx) {
       if (!key) return;
       clearPendingApply();
       lastSentSignature = "";
-      void ctx.send({ op: "remove", key }).catch(() => {});
+      void sendInspectorEdit(() =>
+        ctx.send({ op: "remove", key }, true, inspectorSource),
+      ).catch(() => {});
     });
   }
 
   function syncIfOutOfDate(state = ctx.state) {
-    if (!state || isPointerEditing) return;
+    if (!state || isPointerEditing || pendingApply !== null || hasUnrepliedOwnEdits()) {
+      return;
+    }
     const currentKey = keyId(state.selection?.key);
     const currentBase = state.base ?? null;
     if (currentKey !== lastSyncedKey || currentBase !== lastSyncedBase) {
@@ -910,10 +1005,8 @@ export function setupInspector(ctx) {
     if (!isPointerEditing) return;
     isPointerEditing = false;
     // Reconcile form and remove button if server state advanced while dragging
-    // and no unsent debounced edit is still pending.
-    if (pendingApply === null) {
-      syncIfOutOfDate();
-    }
+    // and no unsent debounced or in-flight inspector edit is still pending.
+    syncIfOutOfDate();
   }
 
   window.addEventListener("pointerup", endPointerEditing);
@@ -950,7 +1043,7 @@ export function setupInspector(ctx) {
         sectionCheckbox.checked = true;
       }
       updateOutput(id);
-      void commitForm(id);
+      void commitForm(id).catch(() => {});
     });
 
     input.addEventListener("dblclick", () => {
@@ -961,7 +1054,7 @@ export function setupInspector(ctx) {
         sectionCheckbox.checked = true;
       }
       updateOutput(id);
-      void commitForm(id);
+      void commitForm(id).catch(() => {});
     });
 
     // Shift + ArrowLeft/ArrowRight for coarse keyboard nudging.
@@ -980,7 +1073,7 @@ export function setupInspector(ctx) {
         sectionCheckbox.checked = true;
       }
       updateOutput(id);
-      void commitForm(id);
+      void commitForm(id).catch(() => {});
     });
   }
 
@@ -994,7 +1087,7 @@ export function setupInspector(ctx) {
     });
     els.color.addEventListener("change", () => {
       if (els.colorOn) els.colorOn.checked = true;
-      void commitForm("color");
+      void commitForm("color").catch(() => {});
     });
   }
 
@@ -1005,7 +1098,7 @@ export function setupInspector(ctx) {
       if (!tintTouchedByUser && els.tint) {
         els.tint.checked = els.scope.value === "part";
       }
-      void commitForm("color");
+      void commitForm("color").catch(() => {});
     });
   }
 
@@ -1013,13 +1106,13 @@ export function setupInspector(ctx) {
     els.tint.addEventListener("change", () => {
       tintTouchedByUser = true;
       if (els.colorOn) els.colorOn.checked = true;
-      void commitForm("color");
+      void commitForm("color").catch(() => {});
     });
   }
 
   if (els.colorOn) {
     els.colorOn.addEventListener("change", () => {
-      void commitForm("color");
+      void commitForm("color").catch(() => {});
     });
   }
 
@@ -1029,7 +1122,7 @@ export function setupInspector(ctx) {
       if (!hex || !els.color) return;
       els.color.value = hex;
       if (els.colorOn) els.colorOn.checked = true;
-      void commitForm("color");
+      void commitForm("color").catch(() => {});
     });
   }
 
@@ -1043,7 +1136,7 @@ export function setupInspector(ctx) {
 
   if (els.shapeOn) {
     els.shapeOn.addEventListener("change", () => {
-      void commitForm("shape");
+      void commitForm("shape").catch(() => {});
     });
   }
 
@@ -1056,25 +1149,25 @@ export function setupInspector(ctx) {
   if (els.wave) {
     els.wave.addEventListener("change", () => {
       if (els.motionOn) els.motionOn.checked = true;
-      void commitForm("motion");
+      void commitForm("motion").catch(() => {});
     });
   }
 
   if (els.channel) {
     els.channel.addEventListener("change", () => {
       if (els.motionOn) els.motionOn.checked = true;
-      void commitForm("motion");
+      void commitForm("motion").catch(() => {});
     });
   }
 
   if (els.motionOn) {
     els.motionOn.addEventListener("change", () => {
-      void commitForm("motion");
+      void commitForm("motion").catch(() => {});
     });
   }
 
   // --- Subscribe to state updates without clobbering active inputs on step ticks ---
-  ctx.onUpdate((reply) => {
+  ctx.onUpdate((reply, op, source) => {
     if (ctx.meta && ctx.meta !== lastMetaRef) {
       lastMetaRef = ctx.meta;
       populatePartsSelect(ctx.meta);
@@ -1085,31 +1178,63 @@ export function setupInspector(ctx) {
 
     const currentKey = keyId(reply?.selection?.key);
     const currentBase = reply?.base ?? null;
+    const keyChanged = currentKey !== lastSyncedKey;
+    const revisionChanged = currentBase !== lastLayersBase;
 
-    // Cancel any pending debounced commit bound to a stale selection or revision
-    // (e.g. after switching selection, undo/redo, or load).
+    const isResetOp = op === "load" || op === "undo" || op === "redo";
+    const isOwnEditReply =
+      source === inspectorSource && (op === "apply" || op === "remove");
+    const matchedOwnEdit = isOwnEditReply ? markNextOwnEditReplied() : null;
+    const isOwnCurrentReply =
+      isOwnEditReply &&
+      !keyChanged &&
+      matchedOwnEdit !== null &&
+      matchedOwnEdit.generation === editGeneration;
+    const isExternalEdit =
+      !isOwnCurrentReply &&
+      (op === "apply" || op === "remove" || op === "clear" || revisionChanged);
+
     if (
-      pendingApply &&
-      (pendingApply.keyId !== currentKey || pendingApply.base !== currentBase)
+      isResetOp ||
+      isExternalEdit ||
+      revisionChanged ||
+      currentKey !== lastLayersKey
     ) {
-      clearPendingApply();
-    }
-
-    if (currentBase !== lastLayersBase || currentKey !== lastLayersKey) {
       lastLayersBase = currentBase;
       lastLayersKey = currentKey;
       renderLayersList(reply);
     }
 
-    // Only resync form controls when selection or edit revision actually changes,
-    // and never overwrite while the user is actively dragging a slider on the same key.
-    const keyChanged = currentKey !== lastSyncedKey;
-    const baseChanged = currentBase !== lastSyncedBase;
-    if (keyChanged) {
+    // Target switches and history/file resets always invalidate local pending
+    // edits and resync immediately, even if key and base happen to match.
+    if (isResetOp || keyChanged) {
+      editGeneration += 1;
       isPointerEditing = false;
       clearPendingApply();
+      lastSyncedKey = currentKey;
+      lastSyncedBase = currentBase;
+      syncFormFromState(reply);
+      return;
     }
-    if ((!isPointerEditing || keyChanged) && (keyChanged || baseChanged)) {
+
+    // External revisions on the same target cancel pending edits, but defer
+    // rewriting controls while the user is actively dragging a slider.
+    if (isExternalEdit) {
+      editGeneration += 1;
+      clearPendingApply();
+      if (isPointerEditing) {
+        lastSyncedBase = null;
+      } else {
+        lastSyncedKey = currentKey;
+        lastSyncedBase = currentBase;
+        syncFormFromState(reply);
+      }
+      return;
+    }
+
+    // Own apply/remove confirmations preserve pending edits on the same target and
+    // only resync once dragging ends and the last queued inspector edit confirms.
+    if (isOwnCurrentReply && !isPointerEditing && pendingApply === null && !hasUnrepliedOwnEdits()) {
       lastSyncedKey = currentKey;
       lastSyncedBase = currentBase;
       syncFormFromState(reply);

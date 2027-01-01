@@ -626,3 +626,94 @@ fn project_sample_xy_falls_back_to_3x3_neighbor_and_handles_no_hit() {
     assert_eq!(proj_empty.sample_xy, None);
     assert!(!proj_empty.visible);
 }
+
+#[test]
+fn project_sample_xy_skips_semitransparent_overlay_dominated_pixel() {
+    let key = pixel_key(TEST_ASSET, 2, 1);
+
+    // Pose shifts source (2,1) to intermediate q_actual=(1.4, 1.0) and screen p=(1.4, 1.0),
+    // with overlay "ov_a" at alpha=0.8 on [0,0,2,2]. At q_actual, bilinear overlay alpha is
+    // 0.6 * 0.8 = 0.48 (< 0.5), so the source is not occluded. At rounded screen pixel (1,1),
+    // overlay alpha is 0.8 (>= 0.5) so locate reports overlay "ov_a" while still retaining
+    // non-zero source weight from (2,1).
+    let mut controls = Values::new();
+    controls.insert("ch_inner".into(), 0.6);
+    controls.insert("ch_cover".into(), 0.8);
+
+    // Case 1: Rounded pixel (1,1) is dominated by the semi-transparent overlay, so sample_xy
+    // must skip it and fall back to the non-overlay-dominated contributing neighbor (2,1).
+    let rig = decode_sample_rig();
+    let mut actor = Actor::new(rig);
+    actor.pose(&controls).expect("apply inner shift and cover");
+
+    let rounded_hit = actor.locate([1, 1]).expect("locate rounded screen pixel");
+    assert!(rounded_hit.rgba[3] > 0);
+    assert_eq!(rounded_hit.overlay.as_deref(), Some("ov_a"));
+    assert!(
+        rounded_hit
+            .sources
+            .iter()
+            .any(|c| c.key == key && c.weight > 0.0),
+        "semi-transparent overlay pixel must still retain underlying source contribution"
+    );
+
+    let proj = actor.project(&key).expect("project shifted pixel");
+    assert!((proj.xy[0] - 1.4).abs() < 1e-3, "got x={}", proj.xy[0]);
+    assert!((proj.xy[1] - 1.0).abs() < 1e-3, "got y={}", proj.xy[1]);
+    assert_eq!(proj.occluded_by, None);
+    assert!(proj.visible);
+    assert_eq!(proj.sample_xy, Some([2, 1]));
+
+    let fallback_hit = actor
+        .locate(proj.sample_xy.expect("fallback sample_xy"))
+        .expect("locate non-overlay neighbor");
+    assert!(fallback_hit.rgba[3] > 0);
+    assert_eq!(fallback_hit.overlay, None);
+    assert!(
+        fallback_hit
+            .sources
+            .iter()
+            .any(|c| c.key == key && c.weight > 0.0),
+        "fallback sample_xy must contain key contribution without overlay dominance"
+    );
+
+    // Case 2: Reduce (2,1) source alpha to 1 so neighbor (2,1) rounds to transparent
+    // (0.4 * 1 -> 0) while rounded pixel (1,1) stays overlay-dominated with non-zero source
+    // contribution. With no clean neighbor left, sample_xy must be None and visible false.
+    let (spec, mut payload) = sample_fixture_parts();
+    payload[(3 + 2) * 4 + 3] = 1;
+    let rig_no_clean = Arc::new(
+        Rig::decode(&build_vxrig(&spec, &payload)).expect("decode faint overlay neighbor fixture"),
+    );
+    let mut actor_no_clean = Actor::new(rig_no_clean);
+    actor_no_clean
+        .pose(&controls)
+        .expect("apply inner shift and cover");
+
+    let rounded_faint_hit = actor_no_clean
+        .locate([1, 1])
+        .expect("locate rounded faint pixel");
+    assert!(rounded_faint_hit.rgba[3] > 0);
+    assert_eq!(rounded_faint_hit.overlay.as_deref(), Some("ov_a"));
+    assert!(
+        rounded_faint_hit
+            .sources
+            .iter()
+            .any(|c| c.key == key && c.weight > 0.0),
+        "overlay-dominated pixel must still retain faint underlying source contribution"
+    );
+    assert_eq!(
+        actor_no_clean
+            .sample([2, 1])
+            .expect("sample faint neighbor")[3],
+        0,
+        "only non-overlay neighbor must round to transparent"
+    );
+
+    let proj_no_clean = actor_no_clean
+        .project(&key)
+        .expect("project pixel with no non-overlay neighbor");
+    assert_eq!(proj_no_clean.occluded_by, None);
+    assert_eq!(proj_no_clean.sample_xy, None);
+    assert!(!proj_no_clean.visible);
+}

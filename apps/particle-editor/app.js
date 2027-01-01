@@ -172,6 +172,7 @@ function createApp() {
     meta: null,
     bitmap: null,
     bitmapRenderId: null,
+    flushInspector: null,
 
     note(message, isError = false) {
       if (!statusEl) {
@@ -193,7 +194,7 @@ function createApp() {
       };
     },
 
-    send(request, wantFrame = true) {
+    send(request, wantFrame = true, source = null) {
       const op = request && typeof request === "object" ? request.op : null;
       const isSwitchOp = typeof op === "string" && SWITCH_OPS.has(op);
       const isSelectionOp = typeof op === "string" && SELECTION_OPS.has(op);
@@ -218,12 +219,15 @@ function createApp() {
           throw err;
         }
 
+        // Cancel any request enqueued before the latest completed history/file switch
+        // finished publishing its response to listeners (including while its frame decoded).
+        if (enqueuedCompletedSwitchEpoch !== completedSwitchEpoch) {
+          const err = new Error("历史或文件已切换，已取消旧目标请求");
+          err.cancelled = true;
+          throw err;
+        }
+
         if (isEditOp) {
-          if (enqueuedCompletedSwitchEpoch !== completedSwitchEpoch) {
-            const err = new Error("历史或文件已切换，已取消旧目标编辑");
-            err.cancelled = true;
-            throw err;
-          }
           if (
             enqueuedCompletedSelectionEpoch !== completedSelectionEpoch ||
             (enqueuedSelectionKey && !sameParticleKey(enqueuedSelectionKey, ctx.state?.selection?.key))
@@ -252,12 +256,6 @@ function createApp() {
           ctx.meta = reply;
         }
         ctx.state = reply;
-        if (isSwitchOp) {
-          completedSwitchEpoch += 1;
-        }
-        if (isSelectionOp) {
-          completedSelectionEpoch += 1;
-        }
 
         let frameError = null;
         if (reply.frame_url) {
@@ -289,10 +287,19 @@ function createApp() {
 
         for (const fn of listeners) {
           try {
-            fn(reply, payload.op);
+            fn(reply, payload.op, source);
           } catch (err) {
             console.error("Update listener failed:", err);
           }
+        }
+
+        // Advance completed epochs only after frame decode and listener publication
+        // so requests queued from stale UI while a switch is in flight are rejected.
+        if (isSwitchOp) {
+          completedSwitchEpoch += 1;
+        }
+        if (isSelectionOp) {
+          completedSelectionEpoch += 1;
         }
 
         if (frameError) {
@@ -338,13 +345,13 @@ function createApp() {
       };
     },
 
-    async applyLayer(layer) {
+    async applyLayer(layer, source = null) {
       if (!layer || !layer.key) {
         const err = new Error("缺少有效的粒子图层数据");
         ctx.note(err.message, true);
         throw err;
       }
-      return ctx.send({ op: "apply", layers: [layer] }, true);
+      return ctx.send({ op: "apply", layers: [layer] }, true, source);
     },
   };
 
@@ -459,6 +466,21 @@ function createApp() {
     }
 
     await runHeaderAction(async () => {
+      // Flush any pending inspector edits before saving; abort save on failure.
+      if (typeof ctx.flushInspector === "function") {
+        try {
+          await ctx.flushInspector();
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          ctx.note(
+            detail
+              ? `保存前提交未保存编辑失败，已阻止保存：${detail}`
+              : "保存前提交未保存编辑失败，已阻止保存",
+            true
+          );
+          return;
+        }
+      }
       await ctx.send({ op: "save", name: normalized.filename }, false);
       // Bind filename only after save succeeds on the server.
       boundProjectFilename = normalized.filename;
