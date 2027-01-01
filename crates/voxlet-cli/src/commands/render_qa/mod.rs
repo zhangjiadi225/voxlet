@@ -49,10 +49,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut lod_bias: Option<f32> = None;
     let mut override_clip: Option<String> = None;
     let mut override_preset: Option<String> = None;
+    let mut rig_rejected_flag: Option<&str> = None;
 
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
+        let arg = args[i].as_str();
+        if arg.starts_with('-')
+            && !matches!(arg, "--out" | "-o" | "--transparent")
+            && rig_rejected_flag.is_none()
+        {
+            rig_rejected_flag = Some(arg);
+        }
+        match arg {
             "--hand-drawn" => {}
             flag if hand_drawn
                 && flag.starts_with('-')
@@ -232,9 +240,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let source = input.ok_or("missing <bundle.vxc | scene.json> input path")?;
     let out = out_dir.ok_or("--out <dir> is required")?;
-    fs::create_dir_all(&out).map_err(|e| e.to_string())?;
 
     let path = std::path::Path::new(&source);
+    if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("vxrig"))
+    {
+        if let Some(flag) = rig_rejected_flag {
+            return Err(format!(
+                ".vxrig render-qa accepts only --out and optional --transparent, got {flag}"
+            ));
+        }
+        fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        return super::rig_live::render_neutral(path, &out);
+    }
+    fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     if hand_drawn {
         return hand_drawn::run(&source, &out, height);
     }

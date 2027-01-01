@@ -24,6 +24,46 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let target = target.ok_or("missing <pack.json | pack.vxpack | scene.json | bundle.vxc>")?;
     let path = Path::new(target);
+    if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("vxrig"))
+    {
+        if strict_spatial {
+            return Err("--strict-spatial is not supported for .vxrig particle rigs".into());
+        }
+        let rig = super::rig_live::load(path)?;
+        let size = rig.size();
+        let channels = rig.channels().len();
+        let parts = rig.parts().len().saturating_sub(1);
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "ok": true,
+                    "kind": "particle_rig",
+                    "target": path.display().to_string(),
+                    "asset": rig.asset(),
+                    "size": size,
+                    "channels": channels,
+                    "parts": parts,
+                    "errors": [],
+                    "warnings": [],
+                }))
+                .map_err(|e| e.to_string())?
+            );
+        } else {
+            println!(
+                "OK: Particle Rig '{}' ({}x{}, channels={}, parts={}) passed validation.",
+                rig.asset(),
+                size[0],
+                size[1],
+                channels,
+                parts
+            );
+        }
+        return Ok(());
+    }
     if let Some((kind, root)) = super::video::manifest(path) {
         kind.validate(root)?;
         if as_json {

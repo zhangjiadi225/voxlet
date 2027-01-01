@@ -29,6 +29,7 @@ pub mod media;
 pub mod observation;
 pub mod packet;
 pub mod palette;
+pub mod particle_rig;
 mod preview;
 mod receipt;
 mod scene_edit;

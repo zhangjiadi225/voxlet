@@ -20,6 +20,7 @@ mod mcp;
 mod pack_build;
 mod render_qa;
 mod render_video;
+mod rig_live;
 pub(crate) mod schema;
 mod setup;
 mod video;
@@ -218,7 +219,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "check",
         category: "inspect",
-        usage: "check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vxasset | .vxlib> [--strict-spatial] [--json]",
+        usage: "check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vxasset | .vxlib | .vxrig> [--strict-spatial] [--json]",
         summary: "Validate pack/scene schema integrity, references, spatial QA, and VoxletLimits",
         examples: &[
             "voxlet check target/pet.vxc --json",
@@ -229,7 +230,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "render-qa",
         category: "inspect",
-        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --transparent --gif-frames 16 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour --diag-views --sprite-qa]\n       render-qa <single.vxc | single.vxpack> --hand-drawn --out <dir> [--height <px>]",
+        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --transparent --gif-frames 16 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour --diag-views --sprite-qa]\n       render-qa <single.vxc | single.vxpack> --hand-drawn --out <dir> [--height <px>]\n       render-qa <asset.vxrig> --out <dir> [--transparent]",
         summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics, sprite QA JSON/filmstrip & living GIF",
         examples: &[
             "voxlet render-qa target/pet.vxc --out target/qa --sprite-qa --width 640 --height 480",
@@ -286,6 +287,17 @@ pub const COMMANDS: &[CommandSpec] = &[
         summary: "Remove Voxlet-managed skill links, MCP registrations and global CLI",
         examples: &["voxlet uninstall"],
         run: |args| setup::run("uninstall", args),
+    },
+    CommandSpec {
+        name: "rig-live",
+        category: "export",
+        usage: "rig-live <asset.vxrig> [--out <dir>]",
+        summary: "Run an interactive NDJSON live rig session over stdin/stdout with optional GPU frame rendering",
+        examples: &[
+            "voxlet rig-live character.vxrig",
+            "voxlet rig-live character.vxrig --out target/frames",
+        ],
+        run: rig_live::run,
     },
     CommandSpec {
         name: "mcp",
