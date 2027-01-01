@@ -279,3 +279,24 @@ def encode_motion(
         used_paths.append(payload_path)
     motion_payload = _read_regular_file_bounded(payload_path, max_motion_bytes, "motion payload")
     return spec_bytes, motion_payload
+
+
+def encode_compiled_motion(
+    spec: dict[str, Any],
+    motion_payload: bytes,
+    asset: str,
+    width: int,
+    height: int,
+    parts: list[str],
+) -> tuple[bytes, bytes]:
+    """Validate, serialize, and budget-check a compiled motion spec and payload."""
+    _validate_base_inputs(asset, width, height, parts)
+    if not isinstance(motion_payload, (bytes, bytearray)):
+        raise ValueError("compiled motion payload must be bytes")
+    payload_bytes = bytes(motion_payload)
+    validated_spec = _validate_spec(spec, asset, width, height, parts)
+    spec_bytes = _serialize_spec(validated_spec)
+    total = HEADER_LEN + len(spec_bytes) + width * height * 6 + len(payload_bytes)
+    if total > MAX_FILE_BYTES:
+        raise ValueError(f"vxrig size {total} exceeds maximum budget of {MAX_FILE_BYTES} bytes")
+    return spec_bytes, payload_bytes

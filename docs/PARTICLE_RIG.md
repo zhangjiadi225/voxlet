@@ -1,10 +1,19 @@
 # Particle Rig Authoring (`.vxrig`)
 
-Build standalone, domain-agnostic 2D deformable particle rigs (`.vxrig`) from layered PNG assets using Python 3.9+ (standard library, `Pillow`, and `numpy`) and the `voxlet` CLI.
+Use the `voxlet` CLI with Python 3.9+, `Pillow`, and `numpy`. The recipe compiler also needs `scipy`.
+
+| Starting material | Command option | Result |
+| --- | --- | --- |
+| One `source.png` and a [recipe](./PARTICLE_RIG_RECIPES.md) with part contours | `--recipe recipe.json` | A particle rig with the annotated parts and motion controls |
+| Existing layers and a recipe omitting `parts` | `--recipe recipe.json` | The same layer ownership with newly compiled motion |
+| Existing layers and exported motion | `--motion motion.json` | A rig with the supplied motion |
+| Existing layers only | Neither option | An editable static rig |
 
 ## 1. Input Asset Layout
 
-Prepare an `assets/` directory containing `source.png` (straight RGBA8) and `manifest.json`:
+`source.png` must be a straight RGBA8 PNG. For a recipe with inline `parts`, place just `source.png` in `assets/`. The recipe can live alongside the PNG or in a separate directory.
+
+For a layered build, use the following layout.
 
 ```text
 assets/
@@ -40,7 +49,7 @@ Validation rules enforced during build:
 - `parts[].index` must be contiguous integers starting at `1` (`0` is reserved for empty background `""`).
 - `parts[].id` must be unique and non-empty.
 - `parts[].file` must be a safe relative path inside `assets/` (no path traversal).
-- Part PNGs must match `size`, stay within `[width, height]`, contain at least one non-zero alpha pixel (matching `count` when provided), never overlap on non-zero alpha pixels, and reconstruct the exact alpha channel (transparency and silhouette edges) of `source.png`. Recoloring RGB values on non-transparent pixels in part PNGs is permitted; transparent pixels (`alpha == 0`) are written as `(0, 0, 0, 0)`.
+- Part PNGs must be straight RGBA8, match `size`, stay within `[width, height]`, contain at least one non-zero alpha pixel (matching `count` when provided), never overlap on non-zero alpha pixels, and reconstruct the exact alpha channel (transparency and silhouette edges) of `source.png`. Recoloring RGB values on non-transparent pixels in part PNGs is permitted; transparent pixels (`alpha == 0`) are written as `(0, 0, 0, 0)`.
 
 ## 2. Build a `.vxrig` Asset
 
@@ -59,10 +68,22 @@ python3 scripts/authoring/rig assets \
   --motion motion/motion.json
 ```
 
+To generate deformation and expression controls from the artwork and annotations, pass `--recipe`. The compiler requires SciPy for this mode.
+
+```bash
+python3 scripts/authoring/rig assets \
+  --recipe recipe.json \
+  --out actor.vxrig \
+  --voxlet voxlet
+```
+
 - `--voxlet` defaults to `voxlet` on `PATH` (pass an explicit binary path if it is not on `PATH`).
-- Without `--motion`, the builder emits a static editable `.vxrig` covering the full canvas (`local = [0, 0, width, height]`, `step = 3`, empty `channels`/`fields`/`overlays`/`presets`/`visemes`/`springs`). Even from a static source, you can open the resulting `.vxrig` in the editor (`voxlet rig-edit`) to add periodic deformations; full rig motion data (channels, fields, presets, visemes, springs) is not generated automatically and must be supplied via `--motion`.
+- Static rigs start with a full-canvas local region, step 3 and no motion. Use `voxlet rig-edit` for periodic deformations or add a [recipe](./PARTICLE_RIG_RECIPES.md) to create reusable controls.
+- `.vxedit` files bind to the exact `.vxrig` bytes. Keep the original rig with its edits and write changed recipes to a new output path.
 - With `--motion`, `motion.json` must contain `{"spec": { ... }, "payload": "motion.bin"}`, where `spec` is the native `.vxrig` JSON header object and `motion.bin` stores only the motion payload (excluding base RGBA and `u16le` owners); internal offsets in `spec` remain relative to the full payload. `asset`, `size`, and `parts` must match the layers.
 - The builder runs `voxlet check` on a staged file before atomically replacing `--out`.
+
+For a color map and part counts, [inspect the assigned parts](./PARTICLE_RIG_RECIPES.md#check-the-assigned-parts) directly from the compiled file.
 
 ### Export Motion for Reuse
 
@@ -144,6 +165,6 @@ printf '%s\n' \
 Example NDJSON replies (`asset` matches the SHA-256 of `source.png` and `render_us` varies by machine):
 
 ```json
-{"asset":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","blink":0.0,"channels":{},"controls":{},"mood":"","ok":true,"presets":[],"size":[64,64],"wind":0.0}
-{"blink":0.0,"controls":{},"mood":"","ok":true,"render_us":420,"wind":0.0}
+{"asset":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","channels":{},"controls":{},"ok":true,"size":[64,64]}
+{"controls":{},"ok":true,"render_us":420}
 ```

@@ -31,7 +31,7 @@ def _run_native_check(voxlet_cmd: str, input_path: Path) -> dict[str, Any]:
     """Validate input_path with the native `voxlet check --json` command."""
     try:
         proc = subprocess.run(
-            [voxlet_cmd, "check", "--json", str(input_path)],
+            [voxlet_cmd, "check", "--json", str(input_path.absolute())],
             capture_output=True,
             text=True,
             check=False,
