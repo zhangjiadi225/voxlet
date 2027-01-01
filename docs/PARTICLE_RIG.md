@@ -79,7 +79,7 @@ python3 scripts/authoring/rig assets \
 
 - `--voxlet` defaults to `voxlet` on `PATH` (pass an explicit binary path if it is not on `PATH`).
 - Static rigs start with a full-canvas local region, step 3 and no motion. Use `voxlet rig-edit` for periodic deformations or add a [recipe](./PARTICLE_RIG_RECIPES.md) to create reusable controls.
-- `.vxedit` files bind to the exact `.vxrig` bytes. Keep the original rig with its edits and write changed recipes to a new output path.
+- Write changed builds to a new `.vxrig` path to avoid overwriting an asset referenced by `.vxedit` files, and see [Migrate Edits After Rebuilding](#migrate-edits-after-rebuilding).
 - With `--motion`, `motion.json` must contain `{"spec": { ... }, "payload": "motion.bin"}`, where `spec` is the native `.vxrig` JSON header object and `motion.bin` stores only the motion payload (excluding base RGBA and `u16le` owners); internal offsets in `spec` remain relative to the full payload. `asset`, `size`, and `parts` must match the layers.
 - The builder runs `voxlet check` on a staged file before atomically replacing `--out`.
 
@@ -99,7 +99,28 @@ Rebuilding with the same `assets/` and `exported_motion/motion.json` is guarante
 - The original `.vxrig` used a compact canonical JSON header (UTF-8 without extra whitespace, matching `separators=(",", ":")`).
 - Transparent pixels (`alpha == 0`) in the original `.vxrig` have zeroed RGB (`(0, 0, 0, 0)`).
 
-Because `.vxedit` files bind to the exact `.vxrig` binary, always keep the original `.vxrig` intact if you have `.vxedit` edits referencing it.
+### Migrate Edits After Rebuilding
+
+The authoring tools record the SHA-256 of `source.png` in `asset`. This identifier and the pixel coordinates identify each particle. Layers or recipe contours determine which part owns it. Normal `load` checks both `asset` and the digest of the exact `.vxrig` file.
+
+When you rebuild from the same image, keep the original rig and project together. Run the following offline command to transfer the edits to a new project.
+
+```bash
+voxlet rig-edit actor-v2.vxrig --out edit-dir --migrate actor-v1.vxrig look.vxedit look-v2.vxedit
+```
+
+Both project names are filenames inside `--out`. The destination must be new. The filesystem must support hard links so the tool can publish the completed file without overwriting an existing entry. The two projects remain independent.
+
+Migration validates the source project against the old rig. The rigs must have the same recorded `asset`, canvas size, channel names and ranges, and ordered spring definitions. The selection and every edit anchor in the baseline, undo and redo history must retain their owning part names. Part numbers can change. A whole-part color edit also requires identical membership of that part. A brush checks membership inside its radius.
+
+For example, changing a hair animation can preserve an iris color edit. If the edited pixel moved from the iris to the eyelash, migration reports the conflict and writes no project. Review the affected annotation or recreate the edit on the new rig. Never hand-edit the project digest.
+
+Success prints one JSON line (`ok` true, `name`). Verify with `load` and inspect `edit-dir/loaded.png`.
+
+```bash
+printf '%s\n' '{"op":"load","name":"look-v2.vxedit","base":0,"frame":"loaded.png"}' \
+  | voxlet rig-edit actor-v2.vxrig --out edit-dir
+```
 
 ## 3. Minimal Runnable Example
 

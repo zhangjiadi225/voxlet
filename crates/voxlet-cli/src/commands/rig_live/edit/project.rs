@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use voxlet_sim::particle_rig::editing::{check_key, DriverState, History};
-use voxlet_sim::particle_rig::{Driver, ParticleKey};
+use voxlet_sim::particle_rig::{Driver, ParticleKey, Rig};
 
 /// Current `.vxedit` project schema version.
 const PROJECT_VERSION: u32 = 1;
@@ -62,14 +62,7 @@ pub(super) fn save(s: &super::session::Session, name: &str) -> Result<(), String
         time,
     };
 
-    let bytes = serde_json::to_vec(&project)
-        .map_err(|e| format!("failed serializing project '{name}': {e}"))?;
-    if bytes.len() as u64 > MAX_PROJECT_FILE_BYTES {
-        return Err(format!(
-            "project '{name}' exceeds maximum allowed size of {MAX_PROJECT_FILE_BYTES} bytes"
-        ));
-    }
-
+    let bytes = encode(&project, name)?;
     let dest = s.dir.join(name);
     check_regular_or_absent(&dest)?;
     super::super::files::write_regular_file_atomic(&dest, &bytes)
@@ -78,44 +71,8 @@ pub(super) fn save(s: &super::session::Session, name: &str) -> Result<(), String
 /// Loads and validates `<dir>/<name>`, atomically restoring session state without
 /// modifying `s.base` (which is incremented by the session on success).
 pub(super) fn load(s: &mut super::session::Session, name: &str) -> Result<(), String> {
-    validate_project_name(name)?;
-    check_real_dir(&s.dir)?;
-
-    let dest = s.dir.join(name);
-    check_existing_regular_file(&dest)?;
-    verify_within_dir(&s.dir, &dest)?;
-
-    let bytes = super::super::files::read_rig_file(&dest, MAX_PROJECT_FILE_BYTES)?;
-    let file: ProjectFile = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("invalid project file '{}': {e}", dest.display()))?;
-
-    if file.version != PROJECT_VERSION {
-        return Err(format!(
-            "unsupported project version {}: expected {PROJECT_VERSION}",
-            file.version
-        ));
-    }
-
     let rig = s.editor.actor().rig();
-    if file.asset != rig.asset() {
-        return Err(format!(
-            "project asset mismatch: expected '{}', got '{}'",
-            rig.asset(),
-            file.asset
-        ));
-    }
-    if file.digest != s.digest {
-        return Err(format!(
-            "project rig digest mismatch: expected '{}', got '{}'",
-            s.digest, file.digest
-        ));
-    }
-    if !file.time.is_finite() || !(0.0..=MAX_EDITOR_TIME).contains(&file.time) {
-        return Err(format!(
-            "invalid project time {}: expected finite value in [0, {MAX_EDITOR_TIME}]",
-            file.time
-        ));
-    }
+    let file = read_project(&s.dir, name, rig, &s.digest)?;
 
     file.history.validate(rig)?;
     if let Some(ref key) = file.selection {
@@ -145,6 +102,88 @@ pub(super) fn load(s: &mut super::session::Session, name: &str) -> Result<(), St
     s.history = file.history;
     s.selection = file.selection;
     Ok(())
+}
+
+/// Migrates an existing `.vxedit` project bound to `old` onto a recompiled `new` rig,
+/// writing `<dir>/<destination>` atomically without overwriting any existing file.
+pub(super) fn migrate(
+    dir: &Path,
+    source: &str,
+    destination: &str,
+    old: (Arc<Rig>, String),
+    new: (Arc<Rig>, String),
+) -> Result<(), String> {
+    validate_project_name(destination)?;
+
+    let (old_rig, old_digest) = old;
+    let (new_rig, new_digest) = new;
+    let mut file = read_project(dir, source, &old_rig, &old_digest)?;
+
+    file.history
+        .validate_migration(&old_rig, &new_rig, file.selection.as_ref())?;
+    Driver::restore(old_rig, file.driver.clone())?;
+    Driver::restore(new_rig, file.driver.clone())?;
+
+    file.digest = new_digest;
+    let bytes = encode(&file, destination)?;
+    check_real_dir(dir)?;
+    let dest = dir.join(destination);
+    super::super::files::write_new_file_atomic(&dest, &bytes)
+}
+
+/// Reads and validates the container, metadata, and clock fields of `<dir>/<name>`
+/// against `rig` and `digest`.
+fn read_project(dir: &Path, name: &str, rig: &Rig, digest: &str) -> Result<ProjectFile, String> {
+    validate_project_name(name)?;
+    check_real_dir(dir)?;
+
+    let dest = dir.join(name);
+    check_existing_regular_file(&dest)?;
+    verify_within_dir(dir, &dest)?;
+
+    let bytes = super::super::files::read_rig_file(&dest, MAX_PROJECT_FILE_BYTES)?;
+    let file: ProjectFile = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("invalid project file '{}': {e}", dest.display()))?;
+
+    if file.version != PROJECT_VERSION {
+        return Err(format!(
+            "unsupported project version {}: expected {PROJECT_VERSION}",
+            file.version
+        ));
+    }
+    if file.asset != rig.asset() {
+        return Err(format!(
+            "project asset mismatch: expected '{}', got '{}'",
+            rig.asset(),
+            file.asset
+        ));
+    }
+    if file.digest != digest {
+        return Err(format!(
+            "project rig digest mismatch: expected '{digest}', got '{}'",
+            file.digest
+        ));
+    }
+    if !file.time.is_finite() || !(0.0..=MAX_EDITOR_TIME).contains(&file.time) {
+        return Err(format!(
+            "invalid project time {}: expected finite value in [0, {MAX_EDITOR_TIME}]",
+            file.time
+        ));
+    }
+
+    Ok(file)
+}
+
+/// Serializes `project` to JSON and enforces the `.vxedit` file size budget.
+fn encode(project: &ProjectFile, name: &str) -> Result<Vec<u8>, String> {
+    let bytes = serde_json::to_vec(project)
+        .map_err(|e| format!("failed serializing project '{name}': {e}"))?;
+    if bytes.len() as u64 > MAX_PROJECT_FILE_BYTES {
+        return Err(format!(
+            "project '{name}' exceeds maximum allowed size of {MAX_PROJECT_FILE_BYTES} bytes"
+        ));
+    }
+    Ok(bytes)
 }
 
 /// Validates that `name` is a single safe basename matching `[A-Za-z0-9_-]+\.vxedit`
@@ -187,7 +226,8 @@ fn validate_project_name(name: &str) -> Result<(), String> {
 
 /// Ensures `dir` exists as a real directory (not a symlink, file, or special node).
 fn ensure_real_dir(dir: &Path) -> Result<(), String> {
-    match fs::symlink_metadata(dir) {
+    // Strip trailing separators and `.` so `symlink_metadata` inspects a symlink itself.
+    match fs::symlink_metadata(dir.components().as_path()) {
         Ok(meta) if meta.file_type().is_dir() => Ok(()),
         Ok(_) => Err(format!(
             "refusing non-directory output path '{}'",
@@ -208,7 +248,8 @@ fn ensure_real_dir(dir: &Path) -> Result<(), String> {
 
 /// Verifies that `dir` already exists as a real directory (not a symlink or other type).
 fn check_real_dir(dir: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(dir).map_err(|e| {
+    // Strip trailing separators and `.` so `symlink_metadata` inspects a symlink itself.
+    let meta = fs::symlink_metadata(dir.components().as_path()).map_err(|e| {
         format!(
             "failed inspecting output directory '{}': {e}",
             dir.display()

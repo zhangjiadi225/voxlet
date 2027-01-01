@@ -98,7 +98,7 @@ pub(super) struct Overlay {
 }
 
 /// Second-order spring channel driven by weighted kinematic terms.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Spring {
     pub(super) channel: String,
@@ -108,7 +108,7 @@ pub(super) struct Spring {
 }
 
 /// Single driving term contributing to a [`Spring`] channel.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Term {
     pub(super) source: String,

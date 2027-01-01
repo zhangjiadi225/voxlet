@@ -17,6 +17,8 @@ Start with the [short editing path](references/revise.md). Run `node scripts/rev
 
 For a continuous 2D particle rig (`.vxrig`), follow the [particle rig guide](../../docs/PARTICLE_RIG.md) and run the repository tool `scripts/authoring/rig` from a matching-version Voxlet source directory. Save new recipe or annotation versions without overwriting originals, and compile to a new path like `candidate.vxrig`. Run `inspect_parts.py` and `inspect_quality.py`, adding `--profile portrait-v1` only when a humanoid portrait needs that contract. Verify native `voxlet render-qa` and `rig-live` frames against unchanged targets. Keep the applicable source image, recipe or layer files, optional independently verified landmarks, control clips and paired `.vxrig` and `.vxedit` files.
 
+When rebuilding the same artwork, [migrate existing edits](../../docs/PARTICLE_RIG.md#migrate-edits-after-rebuilding) with `rig-edit --migrate` and reopen the new project. If ownership changed, report the conflicting pixel and parts and keep the original pair intact.
+
 ## Creative decisions
 
 - Start from the user's intent, references and the work already in the project. Infer proportions, shape language, palette, lighting and detail density from those sources. Treat missing direction as room for judgment. Let deliberate departures serve the intended effect.

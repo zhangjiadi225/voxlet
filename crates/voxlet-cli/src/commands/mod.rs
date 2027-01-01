@@ -302,9 +302,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "rig-edit",
         category: "export",
-        usage: "rig-edit <asset.vxrig> --out <dir>",
-        summary: "Run an interactive NDJSON live particle rig editing session over stdin/stdout",
-        examples: &["voxlet rig-edit character.vxrig --out target/edit"],
+        usage: "rig-edit <asset.vxrig> --out <dir>\n  voxlet rig-edit <new.vxrig> --out <dir> --migrate <old.vxrig> <source.vxedit> <dest.vxedit>",
+        summary: "Run an interactive NDJSON live particle rig editing session over stdin/stdout, or migrate a .vxedit project to a recompiled rig",
+        examples: &[
+            "voxlet rig-edit character.vxrig --out target/edit",
+            "voxlet rig-edit character_v2.vxrig --out target/edit --migrate character_v1.vxrig look_v1.vxedit look_v2.vxedit",
+        ],
         run: rig_live::run_edit,
     },
     CommandSpec {
