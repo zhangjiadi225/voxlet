@@ -1,0 +1,346 @@
+/* AI assistant panel section inside the 354px right inspector column.
+ * Scoped strictly to .assistant and its descendants (#instruction,
+ * .assistant-examples, .assistant-example, #propose, #proposal, #accept,
+ * #discard) to stay consistent with the white inspector panel with a
+ * restrained blue-purple local accent.
+ */
+
+.assistant {
+  --ai-surface: #f8f9fd;
+  --ai-surface-bottom: #f5f7fc;
+  --ai-card: #ffffff;
+  --ai-border: #dce2f0;
+  --ai-border-strong: #c2cbe4;
+  --ai-ink: #152a45;
+  --ai-muted: #566882;
+  --ai-faint: #7c8da6;
+  --ai-accent: #4c56b8;
+  --ai-accent-hover: #3f48a3;
+  --ai-accent-active: #353d8e;
+  --ai-accent-soft: #eef0fb;
+  --ai-accent-ring: rgba(76, 86, 184, 0.22);
+  --ai-radius-sm: 6px;
+  --ai-radius-md: 8px;
+
+  /* Prevent vertical flex compression inside .panel so the panel scrolls instead of clipping. */
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--ai-radius-md);
+  background: linear-gradient(180deg, var(--ai-surface) 0%, var(--ai-surface-bottom) 100%);
+  color: var(--ai-ink);
+  overflow: visible;
+}
+
+.assistant *,
+.assistant *::before,
+.assistant *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.assistant [hidden] {
+  display: none !important;
+}
+
+/* Heading with optional wrapping small-text mode description. */
+.assistant h2,
+.assistant h3,
+.assistant h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: var(--ai-ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 6px;
+  max-width: 100%;
+}
+
+.assistant h2 small,
+.assistant h2 span,
+.assistant h2 .muted {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: var(--ai-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.assistant label {
+  display: block;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ai-muted);
+}
+
+.assistant .muted,
+.assistant small {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ai-muted);
+}
+
+.assistant svg {
+  flex-shrink: 0;
+  color: var(--ai-accent);
+}
+
+/* Flex/row containers inside the assistant section wrap safely within 354px. */
+.assistant > div,
+.assistant > header,
+.assistant > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.assistant > header {
+  justify-content: space-between;
+}
+
+#instruction {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-height: 52px;
+  max-height: 112px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--ai-radius-sm);
+  background: var(--ai-card);
+  color: var(--ai-ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+#instruction::placeholder {
+  color: var(--ai-faint);
+}
+
+#instruction:hover:not(:disabled) {
+  border-color: var(--ai-border-strong);
+}
+
+#instruction:focus,
+#instruction:focus-visible {
+  outline: none;
+  border-color: var(--ai-accent);
+  box-shadow: 0 0 0 2px var(--ai-accent-ring);
+}
+
+#instruction:disabled {
+  background: #f4f6fb;
+  color: var(--ai-faint);
+  cursor: not-allowed;
+}
+
+/* Compact wrapping grid/bar for the 6 Chinese verb example chips. */
+.assistant .assistant-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+
+.assistant .assistant-example {
+  appearance: none;
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid var(--ai-border);
+  border-radius: 999px;
+  background: var(--ai-card);
+  color: var(--ai-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.assistant .assistant-example:hover:not(:disabled) {
+  background: var(--ai-accent-soft);
+  border-color: var(--ai-border-strong);
+  color: var(--ai-accent);
+}
+
+.assistant .assistant-example:active:not(:disabled) {
+  background: #e3e6f8;
+  border-color: var(--ai-accent);
+  color: var(--ai-accent-active);
+}
+
+#proposal {
+  margin: 0;
+  padding: 6px 8px;
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--ai-border);
+  border-left: 2px solid var(--ai-accent);
+  border-radius: var(--ai-radius-sm);
+  background: var(--ai-card);
+  color: var(--ai-ink);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+#proposal:empty {
+  display: none;
+}
+
+#proposal.muted {
+  border-left-color: var(--ai-border-strong);
+  color: var(--ai-muted);
+}
+
+/* Shared compact button styling for assistant action controls. */
+.assistant button:not(.assistant-example),
+#propose,
+#accept,
+#discard {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 26px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--ai-radius-sm);
+  background: var(--ai-card);
+  color: var(--ai-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.assistant button:not(.assistant-example):hover:not(:disabled),
+#discard:hover:not(:disabled) {
+  background: var(--ai-accent-soft);
+  border-color: var(--ai-border-strong);
+  color: var(--ai-accent);
+}
+
+.assistant button:focus-visible,
+#propose:focus-visible,
+#accept:focus-visible,
+#discard:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ai-accent-ring);
+}
+
+.assistant button:disabled,
+#propose:disabled,
+#accept:disabled,
+#discard:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* Restrained primary emphasis for propose and accept actions. */
+.assistant button.primary,
+#propose,
+#accept {
+  border-color: var(--ai-accent);
+  background: var(--ai-accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.assistant button.primary:hover:not(:disabled),
+#propose:hover:not(:disabled),
+#accept:hover:not(:disabled) {
+  border-color: var(--ai-accent-hover);
+  background: var(--ai-accent-hover);
+  color: #ffffff;
+}
+
+.assistant button.primary:active:not(:disabled),
+#propose:active:not(:disabled),
+#accept:active:not(:disabled),
+.assistant button.active {
+  border-color: var(--ai-accent-active);
+  background: var(--ai-accent-active);
+  color: #ffffff;
+}
+
+/* Keep secondary discard button crisp and understated on white surface. */
+#discard {
+  border-color: var(--ai-border);
+  background: var(--ai-card);
+  color: var(--ai-muted);
+}
+
+#discard:hover:not(:disabled) {
+  border-color: var(--ai-border-strong);
+  background: #f5f7fc;
+  color: var(--ai-ink);
+}
+
+/* Compact, overflow-safe row sizing for action buttons. */
+#propose {
+  flex: 1 1 auto;
+}
+
+#accept,
+#discard {
+  flex: 1 1 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #instruction,
+  .assistant button,
+  .assistant .assistant-example,
+  #propose,
+  #accept,
+  #discard {
+    transition: none;
+  }
+}

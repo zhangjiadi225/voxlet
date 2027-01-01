@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voxlet 粒子编辑器</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="assistant.css">
+</head>
+<body>
+  <!-- Top application bar: brand, document title, history, and project persistence -->
+  <header class="topbar">
+    <div class="row">
+      <div class="logo" aria-label="Voxlet">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="10" y="2" width="4" height="4" rx="0.8" fill="#1D6FE8"/>
+          <rect x="6" y="6" width="4" height="4" rx="0.8" fill="#3B8BFF"/>
+          <rect x="10" y="6" width="4" height="4" rx="0.8" fill="#68A8FF"/>
+          <rect x="14" y="6" width="4" height="4" rx="0.8" fill="#1D6FE8"/>
+          <rect x="2" y="10" width="4" height="4" rx="0.8" fill="#68A8FF"/>
+          <rect x="6" y="10" width="4" height="4" rx="0.8" fill="#9BC8FF"/>
+          <rect x="10" y="10" width="4" height="4" rx="0.8" fill="#3B8BFF"/>
+          <rect x="14" y="10" width="4" height="4" rx="0.8" fill="#1A5FD0"/>
+          <rect x="18" y="10" width="4" height="4" rx="0.8" fill="#1449A8"/>
+          <rect x="6" y="14" width="4" height="4" rx="0.8" fill="#3B8BFF"/>
+          <rect x="10" y="14" width="4" height="4" rx="0.8" fill="#1D6FE8"/>
+          <rect x="14" y="14" width="4" height="4" rx="0.8" fill="#1449A8"/>
+          <rect x="10" y="18" width="4" height="4" rx="0.8" fill="#1449A8"/>
+        </svg>
+        <span>Voxlet</span>
+      </div>
+      <h1 id="title">粒子编辑器</h1>
+    </div>
+
+    <div class="row" role="group" aria-label="历史记录">
+      <button id="undo" type="button" title="撤销 (Ctrl/Cmd+Z)" aria-label="撤销" disabled>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5.5 4.5L2.5 7.5L5.5 10.5"/>
+          <path d="M3 7.5H10C12.2 7.5 13.5 8.8 13.5 10.8C13.5 12.2 12.6 13 11 13H9.5"/>
+        </svg>
+        <span>撤销</span>
+      </button>
+      <button id="redo" type="button" title="重做 (Ctrl/Cmd+Shift+Z)" aria-label="重做" disabled>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10.5 4.5L13.5 7.5L10.5 10.5"/>
+          <path d="M13 7.5H6C3.8 7.5 2.5 8.8 2.5 10.8C2.5 12.2 3.4 13 5 13H6.5"/>
+        </svg>
+        <span>重做</span>
+      </button>
+    </div>
+
+    <div class="row" role="group" aria-label="工程存取">
+      <input id="project" type="text" value="draft" placeholder="工程名称" title="工程文件名（不含扩展名）" aria-label="工程名称" autocomplete="off" spellcheck="false">
+      <select id="projects" title="选择已有工程" aria-label="已有工程列表">
+        <option value="">已有工程...</option>
+      </select>
+      <button id="load" type="button" title="载入所选工程">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2.5 4.5C2.5 3.7 3.2 3 4 3H6.5L8 4.5H12C12.8 4.5 13.5 5.2 13.5 6V11.5C13.5 12.3 12.8 13 12 13H4C3.2 13 2.5 12.3 2.5 11.5V4.5Z"/>
+        </svg>
+        <span>载入</span>
+      </button>
+      <button id="save" type="button" class="primary" title="保存当前工程">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 3.5C3 2.9 3.4 2.5 4 2.5H10.5L13.5 5.5V12.5C13.5 13.1 13.1 13.5 12.5 13.5H4C3.4 13.5 3 13.1 3 12.5V3.5Z"/>
+          <path d="M5.5 2.5V6H10V2.5"/>
+          <path d="M5.5 13.5V9.5H10.5V13.5"/>
+        </svg>
+        <span>保存</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main workspace: character stage on the left, inspector panel on the right -->
+  <main class="workspace">
+    <section id="stage" class="stage" aria-label="角色舞台">
+      <canvas id="canvas"></canvas>
+
+      <!-- Upper-left floating canvas tool switcher -->
+      <div class="toolbar" role="toolbar" aria-label="画布工具">
+        <button id="pickTool" type="button" class="active" title="按点拾取粒子 (1)" aria-pressed="true">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 2.5L7 13.5L8.9 9.2L13.2 7.3L3 2.5Z"/>
+          </svg>
+          <span>按点</span>
+        </button>
+        <button id="moveTool" type="button" title="拖拽局部形变 (2)" aria-pressed="false">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2V14M2 8H14"/>
+            <path d="M6 4L8 2L10 4M6 12L8 14L10 12M4 6L2 8L4 10M12 6L14 8L12 10"/>
+          </svg>
+          <span>拖形</span>
+        </button>
+        <button id="panTool" type="button" title="平移画布视野 (3)" aria-pressed="false">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5.5 7.5V4C5.5 3.4 5.9 3 6.5 3C7.1 3 7.5 3.4 7.5 4V7"/>
+            <path d="M7.5 6.5V3.5C7.5 2.9 7.9 2.5 8.5 2.5C9.1 2.5 9.5 2.9 9.5 3.5V6.5"/>
+            <path d="M9.5 6.5V4.2C9.5 3.6 9.9 3.2 10.5 3.2C11.1 3.2 11.5 3.6 11.5 4.2V8.5C11.5 11.2 9.8 13.5 7.2 13.5C5.2 13.5 3.8 12.1 3.5 10.2L3 7.5C2.9 6.9 3.3 6.4 3.9 6.4C4.4 6.4 4.8 6.7 5 7.2L5.5 8.5"/>
+          </svg>
+          <span>平移</span>
+        </button>
+      </div>
+
+      <!-- Bottom-right viewport zoom controls -->
+      <div class="zoom" role="group" aria-label="画布缩放">
+        <button id="zoomOut" type="button" title="缩小" aria-label="缩小">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M3.5 8H12.5"/>
+          </svg>
+        </button>
+        <span id="zoomLabel" aria-label="当前缩放比例">100%</span>
+        <button id="zoomIn" type="button" title="放大" aria-label="放大">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M8 3.5V12.5M3.5 8H12.5"/>
+          </svg>
+        </button>
+        <button id="fit" type="button" title="适应画布" aria-label="适应画布">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2.5 5.5V2.5H5.5M10.5 2.5H13.5V5.5M13.5 10.5V13.5H10.5M5.5 13.5H2.5V10.5"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Bottom transport bar: playback, clock, blink, mood, and wind -->
+      <div id="transport" class="transport" role="region" aria-label="实时播放与姿态控制">
+        <button id="play" type="button" title="播放或暂停模拟 (Space)" aria-pressed="false">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M4.5 3L12.5 8L4.5 13V3Z"/>
+          </svg>
+          <span>播放</span>
+        </button>
+        <span id="clock" title="当前模拟时间">0.00s</span>
+        <button id="blink" type="button" title="触发眨眼">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 8C3.6 5.2 5.7 4 8 4C10.3 4 12.4 5.2 14 8C12.4 10.8 10.3 12 8 12C5.7 12 3.6 10.8 2 8Z"/>
+            <circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>眨眼</span>
+        </button>
+        <select id="mood" title="切换情绪预设" aria-label="情绪预设">
+          <option value="">中性</option>
+          <option value="joy">开心</option>
+          <option value="shy">害羞</option>
+          <option value="curious">好奇</option>
+          <option value="focus">专注</option>
+          <option value="surprise">惊讶</option>
+          <option value="sad">难过</option>
+          <option value="worry">担心</option>
+        </select>
+        <label class="row" for="wind" title="环境风力">
+          <span>风力</span>
+          <input id="wind" type="range" min="-1" max="1" step="0.01" value="0" aria-label="环境风力">
+        </label>
+      </div>
+
+      <!-- Accessible status feedback inside stage -->
+      <div id="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <!-- Right inspector panel -->
+    <aside class="panel" aria-label="粒子属性面板">
+      <!-- Particle selection and loupe preview -->
+      <section class="group selection" aria-label="粒子选择">
+        <h2>粒子选择</h2>
+        <div class="row">
+          <select id="part" title="按部件快速定位" aria-label="部件列表">
+            <option value="">选择部件...</option>
+          </select>
+        </div>
+        <div class="row">
+          <input id="key" type="text" placeholder="659,592" title="输入原生像素坐标 x,y" aria-label="粒子坐标" autocomplete="off" spellcheck="false">
+          <button id="find" type="button" title="按坐标定位粒子">定位</button>
+        </div>
+        <div class="row">
+          <canvas id="loupe" width="100" height="100" aria-label="局部放大镜"></canvas>
+          <div>
+            <div id="identity" class="muted">未选择粒子</div>
+            <div id="visibility" class="muted"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AI assistant proposal section (styled by assistant.css) -->
+      <section class="group assistant" aria-label="AI 编辑建议">
+        <h2>AI 助手</h2>
+        <textarea id="instruction" rows="2" placeholder="描述你想对当前粒子做的改色、形变或运动..." title="输入自然语言编辑指令" aria-label="AI 编辑指令"></textarea>
+        <div class="row">
+          <button id="propose" type="button" class="primary" title="生成粒子编辑建议">生成建议</button>
+          <button id="accept" type="button" class="primary" title="应用当前建议" hidden>应用</button>
+          <button id="discard" type="button" title="放弃当前建议" hidden>放弃</button>
+        </div>
+        <p id="proposal" class="muted"></p>
+      </section>
+
+      <!-- Color editing section -->
+      <section class="group" aria-label="改色">
+        <div class="row">
+          <h2>改色</h2>
+          <label class="row" for="colorOn" title="启用改色效果">
+            <input id="colorOn" type="checkbox">
+            <span>启用</span>
+          </label>
+        </div>
+        <div class="fields">
+          <label class="row" for="color" title="目标颜色">
+            <span>颜色</span>
+            <input id="color" type="color" value="#3b8bff">
+          </label>
+          <label class="row" for="scope" title="改色作用范围">
+            <span>范围</span>
+            <select id="scope">
+              <option value="point">单点</option>
+              <option value="brush">笔刷</option>
+              <option value="part">整部件</option>
+            </select>
+          </label>
+        </div>
+        <label class="range" for="mix" title="混合强度">
+          <span>混合</span>
+          <output id="mixValue" for="mix">1.00</output>
+          <input id="mix" type="range" min="0" max="1" step="0.01" value="1">
+        </label>
+        <label class="row" for="tint" title="保留原有明暗阴影">
+          <input id="tint" type="checkbox">
+          <span>保留明暗 (着色)</span>
+        </label>
+        <div class="swatches" role="group" aria-label="快捷色板">
+          <button type="button" data-color="#F25C78" title="珊瑚红" aria-label="珊瑚红"></button>
+          <button type="button" data-color="#FF9F43" title="暖杏橙" aria-label="暖杏橙"></button>
+          <button type="button" data-color="#F7D154" title="明柠檬黄" aria-label="明柠檬黄"></button>
+          <button type="button" data-color="#4CD3A9" title="薄荷青" aria-label="薄荷青"></button>
+          <button type="button" data-color="#4A90FF" title="晴空蓝" aria-label="晴空蓝"></button>
+          <button type="button" data-color="#8B7BFF" title="丁香紫" aria-label="丁香紫"></button>
+          <button type="button" data-color="#F5F7FA" title="柔白" aria-label="柔白"></button>
+          <button type="button" data-color="#2D3440" title="深墨灰" aria-label="深墨灰"></button>
+        </div>
+      </section>
+
+      <!-- Shape deformation section -->
+      <section class="group" aria-label="形变">
+        <div class="row">
+          <h2>形变</h2>
+          <label class="row" for="shapeOn" title="启用形变效果">
+            <input id="shapeOn" type="checkbox">
+            <span>启用</span>
+          </label>
+        </div>
+        <label class="range" for="radius" title="影响半径仅作用于形变、运动与笔刷范围">
+          <span>影响半径（形变/运动/笔刷）</span>
+          <output id="radiusValue" for="radius">90</output>
+          <input id="radius" type="range" min="12" max="400" step="1" value="90">
+        </label>
+        <div class="fields">
+          <label class="range" for="dx" title="水平位移 (px)">
+            <span>水平位移</span>
+            <output id="dxValue" for="dx">0</output>
+            <input id="dx" type="range" min="-140" max="140" step="1" value="0">
+          </label>
+          <label class="range" for="dy" title="垂直位移 (px)">
+            <span>垂直位移</span>
+            <output id="dyValue" for="dy">0</output>
+            <input id="dy" type="range" min="-140" max="140" step="1" value="0">
+          </label>
+          <label class="range" for="sx" title="水平缩放">
+            <span>水平缩放</span>
+            <output id="sxValue" for="sx">1.00</output>
+            <input id="sx" type="range" min="0.75" max="1.25" step="0.01" value="1">
+          </label>
+          <label class="range" for="sy" title="垂直缩放">
+            <span>垂直缩放</span>
+            <output id="syValue" for="sy">1.00</output>
+            <input id="sy" type="range" min="0.75" max="1.25" step="0.01" value="1">
+          </label>
+        </div>
+        <label class="range" for="angle" title="局部旋转角度 (度)">
+          <span>旋转角度</span>
+          <output id="angleValue" for="angle">0°</output>
+          <input id="angle" type="range" min="-30" max="30" step="1" value="0">
+        </label>
+      </section>
+
+      <!-- Procedural motion section -->
+      <section class="group" aria-label="运动">
+        <div class="row">
+          <h2>运动</h2>
+          <label class="row" for="motionOn" title="启用运动效果">
+            <input id="motionOn" type="checkbox">
+            <span>启用</span>
+          </label>
+        </div>
+        <div class="fields">
+          <label class="range" for="ax" title="水平振幅 (px)">
+            <span>水平振幅</span>
+            <output id="axValue" for="ax">0</output>
+            <input id="ax" type="range" min="-140" max="140" step="1" value="0">
+          </label>
+          <label class="range" for="ay" title="垂直振幅 (px)">
+            <span>垂直振幅</span>
+            <output id="ayValue" for="ay">0</output>
+            <input id="ay" type="range" min="-140" max="140" step="1" value="0">
+          </label>
+          <label class="range" for="hz" title="频率 (Hz)">
+            <span>频率 (Hz)</span>
+            <output id="hzValue" for="hz">1.00</output>
+            <input id="hz" type="range" min="0.05" max="4" step="0.05" value="1">
+          </label>
+          <label class="range" for="phase" title="相位 (度)">
+            <span>相位</span>
+            <output id="phaseValue" for="phase">0°</output>
+            <input id="phase" type="range" min="-360" max="360" step="1" value="0">
+          </label>
+        </div>
+        <div class="fields">
+          <label class="row" for="wave" title="波形模式">
+            <span>波形</span>
+            <select id="wave">
+              <option value="sine">正弦</option>
+              <option value="orbit">轨道</option>
+            </select>
+          </label>
+          <label class="row" for="channel" title="驱动通道">
+            <span>驱动</span>
+            <select id="channel">
+              <option value="">时间驱动</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <!-- Active edited layers list -->
+      <section class="group" aria-label="已编辑图层">
+        <div class="row">
+          <h2>已编辑图层</h2>
+          <button id="remove" type="button" title="移除当前选中粒子的编辑层">移除当前层</button>
+        </div>
+        <div id="layers" aria-label="已编辑粒子列表"></div>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

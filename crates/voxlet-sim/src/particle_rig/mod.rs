@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 mod decode;
 mod driver;
+pub mod editing;
 mod evaluate;
 mod grid;
 mod identity;
