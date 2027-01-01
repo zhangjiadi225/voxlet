@@ -23,6 +23,7 @@ from .lid_geometry import (
     stroke_sdf_roi,
     wing_polyline,
 )
+from .lid_texture import parse_texture_guides, sample_outer_texture
 from .params import box as parse_box
 from .params import channel as parse_channel
 from .params import color as parse_color
@@ -316,7 +317,7 @@ def _parse_outer_boundary(raw: Any) -> dict[str, Any]:
     check_keys(
         raw,
         ("polyline", "outer_color", "edge_color"),
-        ("edge_width", "feather", "end_fade", "max_outer"),
+        ("edge_width", "feather", "end_fade", "max_outer", "texture_guides"),
     )
     poly_raw = raw["polyline"]
     if not isinstance(poly_raw, list) or len(poly_raw) < 2:
@@ -332,6 +333,9 @@ def _parse_outer_boundary(raw: Any) -> dict[str, Any]:
         "feather": parse_num(raw.get("feather", 0.9), "outer_boundary.feather", 0.1, 5.0),
         "end_fade": parse_num(raw.get("end_fade", 6.0), "outer_boundary.end_fade", 0.0, 40.0),
         "max_outer": parse_num(raw.get("max_outer", 40.0), "outer_boundary.max_outer", 1.0, 100.0),
+        "texture_guides": (
+            parse_texture_guides(raw["texture_guides"]) if "texture_guides" in raw else None
+        ),
     }
 
 
@@ -560,9 +564,14 @@ def register(c: Any, cfg: dict[str, Any]) -> None:
         t_skin = smoothstep(-1.0, 1.0, ds)
         ew, ft = outer_bnd["edge_width"], outer_bnd["feather"]
         edge_a = smoothstep(ew + ft, ew - ft, np.abs(ds))
-        base_rgb = (
-            outer_bnd["outer_color"][None, None, :] * (1.0 - t_skin[..., None]) + skin_rgb * t_skin[..., None]
+        outer_rgb = (
+            sample_outer_texture(
+                c.rgba, outer_bnd["texture_guides"], origin, u_axis, n_axis, N, ds, outer_bnd["outer_color"]
+            )
+            if outer_bnd["texture_guides"] is not None
+            else outer_bnd["outer_color"][None, None, :]
         )
+        base_rgb = outer_rgb * (1.0 - t_skin[..., None]) + skin_rgb * t_skin[..., None]
         patch_rgb = (
             base_rgb * (1.0 - edge_a[..., None]) + outer_bnd["edge_color"][None, None, :] * edge_a[..., None]
         )
