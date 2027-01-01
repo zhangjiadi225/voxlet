@@ -1,0 +1,149 @@
+# Particle Rig Authoring (`.vxrig`)
+
+Build standalone, domain-agnostic 2D deformable particle rigs (`.vxrig`) from layered PNG assets using Python 3.9+ (standard library, `Pillow`, and `numpy`) and the `voxlet` CLI.
+
+## 1. Input Asset Layout
+
+Prepare an `assets/` directory containing `source.png` (straight RGBA8) and `manifest.json`:
+
+```text
+assets/
+├── source.png
+├── manifest.json
+└── parts/
+    ├── body.png
+    └── crest.png
+```
+
+`manifest.json` schema (extra metadata fields are permitted; `sha256` is optional and, when present, must match the 64-character hex SHA-256 digest of `source.png`):
+
+```json
+{
+  "width": 64,
+  "height": 64,
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "parts": [
+    {
+      "index": 1,
+      "id": "body",
+      "file": "parts/body.png",
+      "origin": [16, 20],
+      "size": [32, 32],
+      "count": 1024
+    }
+  ]
+}
+```
+
+Validation rules enforced during build:
+
+- `parts[].index` must be contiguous integers starting at `1` (`0` is reserved for empty background `""`).
+- `parts[].id` must be unique and non-empty.
+- `parts[].file` must be a safe relative path inside `assets/` (no path traversal).
+- Part PNGs must match `size`, stay within `[width, height]`, contain at least one non-zero alpha pixel (matching `count` when provided), never overlap on non-zero alpha pixels, and reconstruct the exact alpha channel (transparency and silhouette edges) of `source.png`. Recoloring RGB values on non-transparent pixels in part PNGs is permitted; transparent pixels (`alpha == 0`) are written as `(0, 0, 0, 0)`.
+
+## 2. Build a `.vxrig` Asset
+
+```bash
+python3 scripts/authoring/rig assets \
+  --out sample.vxrig \
+  --voxlet voxlet
+```
+
+To attach pre-authored motion data, pass `--motion motion/motion.json`:
+
+```bash
+python3 scripts/authoring/rig assets \
+  --out sample.vxrig \
+  --voxlet voxlet \
+  --motion motion/motion.json
+```
+
+- `--voxlet` defaults to `voxlet` on `PATH` (pass an explicit binary path if it is not on `PATH`).
+- Without `--motion`, the builder emits a static editable `.vxrig` covering the full canvas (`local = [0, 0, width, height]`, `step = 3`, empty `channels`/`fields`/`overlays`/`presets`/`visemes`/`springs`). Even from a static source, you can open the resulting `.vxrig` in the editor (`voxlet rig-edit`) to add periodic deformations; full rig motion data (channels, fields, presets, visemes, springs) is not generated automatically and must be supplied via `--motion`.
+- With `--motion`, `motion.json` must contain `{"spec": { ... }, "payload": "motion.bin"}`, where `spec` is the native `.vxrig` JSON header object and `motion.bin` stores only the motion payload (excluding base RGBA and `u16le` owners); internal offsets in `spec` remain relative to the full payload. `asset`, `size`, and `parts` must match the layers.
+- The builder runs `voxlet check` on a staged file before atomically replacing `--out`.
+
+### Export Motion for Reuse
+
+Extract `motion.json` and `motion.bin` from an existing `.vxrig`:
+
+```bash
+python3 scripts/authoring/rig/export_motion.py sample.vxrig exported_motion --voxlet voxlet
+```
+
+Rebuilding with the same `assets/` and `exported_motion/motion.json` is guaranteed to produce a byte-identical `.vxrig` only when all of the following hold:
+
+- The source assets have identical bytes (same `source.png` and part PNGs).
+- The original `.vxrig` used a compact canonical JSON header (UTF-8 without extra whitespace, matching `separators=(",", ":")`).
+- Transparent pixels (`alpha == 0`) in the original `.vxrig` have zeroed RGB (`(0, 0, 0, 0)`).
+
+Because `.vxedit` files bind to the exact `.vxrig` binary, always keep the original `.vxrig` intact if you have `.vxedit` edits referencing it.
+
+## 3. Minimal Runnable Example
+
+Create a temporary `assets/` directory with Pillow, build `sample.vxrig`, and run validation and GPU QA:
+
+```bash
+TMP="$(mktemp -d)"
+VOXLET="${VOXLET:-voxlet}"
+
+python3 - "$TMP" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+from PIL import Image
+
+root = Path(sys.argv[1]) / "assets"
+parts_dir = root / "parts"
+parts_dir.mkdir(parents=True, exist_ok=True)
+
+w, h = 64, 64
+source = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+body = Image.new("RGBA", (32, 32), (80, 140, 210, 255))
+body.save(parts_dir / "body.png")
+source.paste(body, (16, 20))
+
+crest = Image.new("RGBA", (16, 12), (235, 190, 90, 255))
+crest.save(parts_dir / "crest.png")
+source.paste(crest, (24, 8))
+
+src_path = root / "source.png"
+source.save(src_path)
+
+manifest = {
+    "width": w,
+    "height": h,
+    "sha256": hashlib.sha256(src_path.read_bytes()).hexdigest(),
+    "parts": [
+        {"index": 1, "id": "body", "file": "parts/body.png", "origin": [16, 20], "size": [32, 32], "count": 1024},
+        {"index": 2, "id": "crest", "file": "parts/crest.png", "origin": [24, 8], "size": [16, 12], "count": 192},
+    ],
+}
+(root / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+PY
+
+python3 scripts/authoring/rig "$TMP/assets" --out "$TMP/sample.vxrig" --voxlet "$VOXLET"
+"$VOXLET" check --json "$TMP/sample.vxrig"
+"$VOXLET" render-qa "$TMP/sample.vxrig" --out "$TMP/qa"
+```
+
+`render-qa` writes the rest-pose GPU render to `"$TMP/qa/neutral.png"`.
+
+## 4. Drive with `voxlet rig-live` (NDJSON)
+
+`voxlet rig-live` reads one JSON request per line from `stdin` and writes one JSON reply per line to `stdout`:
+
+```bash
+printf '%s\n' \
+  '{"op":"describe"}' \
+  '{"op":"render","frame":"0000.png"}' \
+  | "$VOXLET" rig-live "$TMP/sample.vxrig" --out "$TMP/frames"
+```
+
+Example NDJSON replies (`asset` matches the SHA-256 of `source.png` and `render_us` varies by machine):
+
+```json
+{"asset":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","blink":0.0,"channels":{},"controls":{},"mood":"","ok":true,"presets":[],"size":[64,64],"wind":0.0}
+{"blink":0.0,"controls":{},"mood":"","ok":true,"render_us":420,"wind":0.0}
+```

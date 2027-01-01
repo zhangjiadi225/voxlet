@@ -6,6 +6,7 @@
 //! - [`gbuffer`]        — Virtual pixel-art G-Buffer render targets & bind groups.
 //! - [`mesher`]         — Cross-chunk Greedy Quad Mesher with 4-level Voxel Corner AO.
 //! - [`overlay`]        — Pixel-native virtual-grid speech bubbles & animated emotion bursts.
+//! - [`particle_rig`]   — Single-pass compute renderer for driven 2D particle rig actors.
 //! - [`pipelines`]      — Multi-stage `wgpu` BindGroupLayouts & RenderPipelines (`shaders/*.wgsl`).
 //! - [`readback`]       — Aligned headless RGBA8 frame readback for CLI QA & video encoding.
 //! - [`types`]          — Pod GPU buffer layouts, error types, and render statistics.
@@ -29,6 +30,7 @@ pub mod mesher;
 pub mod morph;
 pub(crate) mod overlay;
 mod particle_emitter;
+pub mod particle_rig;
 mod pipelines;
 mod preview;
 mod readback;
