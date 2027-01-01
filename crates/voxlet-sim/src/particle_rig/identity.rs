@@ -11,7 +11,10 @@ const JACOBIAN_STEP: f32 = 0.25;
 const NEWTON_MAX_STEP: f32 = 64.0;
 const VISIBLE_RESIDUAL_LIMIT: f32 = 1.5;
 
-/// Weighted contribution of a single source particle to a rendered screen pixel.
+/// Weighted physical contribution of a single source particle to a rendered screen pixel.
+///
+/// `weight` is the normalized physical contribution in `(0, 1]` after bilinear resampling
+/// and attenuation by `(1 - overlay_alpha)` when a semi-transparent overlay is present.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Contribution {
     pub key: ParticleKey,
@@ -20,6 +23,13 @@ pub struct Contribution {
 }
 
 /// Reverse-lookup result for a screen pixel in native canvas coordinates.
+///
+/// `sources` records the physical contributing source particles sorted by descending
+/// `weight` (retaining attenuated underlying weights under semi-transparent overlays, and
+/// empty when the pixel is transparent or covered by a fully opaque overlay).
+/// `overlay` reports the dominant overlay label when weighted overlay coverage reaches the
+/// occlusion threshold; by editing convention, any pixel with `overlay.is_some()` is not
+/// pickable for selecting underlying source particles even when `sources` is non-empty.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Hit {
     pub rgba: [u8; 4],
@@ -30,15 +40,17 @@ pub struct Hit {
 /// Forward-projection result mapping a source particle onto the screen.
 ///
 /// `xy` is the continuous sub-pixel screen position obtained by inverting the warp.
-/// `sample_xy` is the nearest integer screen pixel with non-zero rendered alpha that
-/// actually receives a contribution from the projected key (verified via `Actor::locate`),
-/// or `None` when the particle is transparent, occluded, out of bounds, or has no
-/// contributing screen pixel in the local neighborhood.
+/// `sample_xy` is the nearest integer screen pixel with non-zero rendered alpha and
+/// `overlay.is_none()` that receives a positive contribution from the projected key
+/// (verified via `Actor::locate`), ensuring candidate screen samples match editable
+/// pickability. It is `None` when the particle is transparent, occluded, out of bounds,
+/// or has no unoccluded contributing screen pixel in the local neighborhood.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Projection {
     /// Continuous sub-pixel screen coordinates in native canvas space.
     pub xy: [f32; 2],
-    /// Nearest integer screen pixel where `locate` confirms a non-zero contribution from the key.
+    /// Nearest unoccluded (`overlay.is_none()`) integer screen pixel where `locate` confirms a
+    /// positive contribution from the key.
     pub sample_xy: Option<[u32; 2]>,
     pub part: String,
     pub visible: bool,
@@ -291,7 +303,7 @@ impl Actor {
                 return None;
             }
             let hit = self.locate([cx as u32, cy as u32]).ok()?;
-            if hit.rgba[3] == 0 {
+            if hit.rgba[3] == 0 || hit.overlay.is_some() {
                 return None;
             }
             hit.sources.iter().find(|c| c.key == *key).map(|c| c.weight)
