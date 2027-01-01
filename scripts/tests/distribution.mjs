@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { CLI_PACKAGE, SDK_PACKAGES, inspectEngine, releaseVersion, stagePackage } from '../engine-packages.mjs';
-import { checkInstallSize, prepareReleaseAssets, skillLinks } from '../release-assets.mjs';
+import { checkInstallSize, prepareReleaseAssets, skillFile, skillLinks } from '../release-assets.mjs';
 import release from '../../packages/distribution/release.cjs';
 import { clients, planAgent } from '../../packages/cli/scripts/agents.mjs';
 
@@ -113,6 +113,20 @@ test('web installs and their WebAssembly modules have independent size limits', 
     file.size++;
     assert.throws(() => checkInstallSize(name, packed - 1, {}, [file]), /wasm exceeds/);
   }
+});
+
+test('standalone skills include local measurement code without model weights or environments', () => {
+  for (const [dir, files] of [
+    ['skills/voxlet-craft/scripts/figure/vision/', ['worker.py', 'weights.py', 'requirements.txt', 'index.mjs']],
+    ['skills/voxlet-craft/scripts/figure/paired/', ['worker.py', 'requirements.txt', 'index.mjs']],
+  ]) {
+    for (const file of files) assert.ok(skillFile(dir + file));
+    for (const file of ['face.onnx', 'hrnet.safetensors', '.venv/bin/python', 'cache/tmp.py', 'x.pyc', 'log.txt'])
+      assert.ok(!skillFile(dir + file));
+  }
+  assert.ok(!skillFile('skills/voxlet-craft/scripts/figure/other/worker.py'));
+  assert.ok(!skillFile('skills/voxlet-usage/scripts/worker.py'));
+  assert.ok(!skillFile('skills/voxlet-usage/scripts/figure/paired/worker.py'));
 });
 
 test('standalone skills retain local references and link to the matching repository version', () => {

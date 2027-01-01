@@ -1,4 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
+#[path = "repository/action_match.rs"]
+mod action_match;
 #[path = "repository/world.rs"]
 mod world;
 #[path = "repository/world_identity.rs"]

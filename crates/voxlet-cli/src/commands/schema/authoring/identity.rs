@@ -29,6 +29,72 @@ fn named_target() -> Value {
     })
 }
 
+fn action_destination() -> Value {
+    json!({
+        "type":"object","required":["name","action","beat"],"additionalProperties":false,
+        "description":"Destination binding slot name, action ID and 0-based beat index matched from the seed target without caller cells. Slot names must be unused and not pending; duplicate names or duplicate effective beats (including loop seams) are rejected.",
+        "properties":{
+            "name":id(),
+            "action":id(),
+            "beat":{"type":"integer","minimum":0}
+        }
+    })
+}
+
+fn action_match() -> Value {
+    let mut identity_id = revision();
+    identity_id["description"] = json!(
+        "Active accepted bindings identity_id from identity_catalog. Re-read after accepted edits, save_identity, identity_partition, identity_link or restores."
+    );
+    json!({
+        "type":"object","required":["identity_id","target","destinations"],"additionalProperties":false,
+        "description":"Cross-action identity match spec from one confirmed identity_catalog seed target to new action/beat destinations without caller cells. Same action with different effective beats is allowed; malformed pins, invalid/pending/occupied names, empty or duplicate destinations, duplicate effective beats including loop seams, or unknown actions/beats are rejected.",
+        "properties":{
+            "identity_id":identity_id,
+            "target":named_target(),
+            "destinations":{
+                "type":"array","minItems":1,"uniqueItems":true,"items":action_destination(),
+                "description":"Nonempty list of distinct destination {name,action,beat} targets with no caller cells."
+            }
+        }
+    })
+}
+
+fn match_id() -> Value {
+    let mut pin = revision();
+    pin["description"] = json!(
+        "Exact 16-hex match_id pin returned by a ready identity_match report for the same accepted revision, generation and matching object."
+    );
+    pin
+}
+
+fn identity_match_example() -> Value {
+    json!({
+        "op":"identity_match",
+        "revision":"0123456789abcdef",
+        "matching":{
+            "identity_id":"fedcba9876543210",
+            "target":{"name":"seed","group":"g"},
+            "destinations":[{"name":"walk0","action":"walk","beat":0}]
+        }
+    })
+}
+
+fn identity_link_example() -> Value {
+    json!({
+        "mode":"identity_link",
+        "operation_id":"link_walk",
+        "base_revision":"0123456789abcdef",
+        "base_generation":1,
+        "matching":{
+            "identity_id":"fedcba9876543210",
+            "target":{"name":"seed","group":"g"},
+            "destinations":[{"name":"walk0","action":"walk","beat":0}]
+        },
+        "match_id":"1122334455667788"
+    })
+}
+
 fn positive_number(description: &str) -> Value {
     json!({"type":"number","exclusiveMinimum":0,"description":description})
 }
@@ -244,8 +310,10 @@ pub(super) fn extend_query(schema: &mut Value) {
             json!("identity_draft"),
             json!("identity_bindings"),
             json!("identity_catalog"),
+            json!("identity_match"),
         ]);
     schema["properties"]["target"] = json!({"oneOf":[legacy_target, target]});
+    schema["properties"]["matching"] = action_match();
     schema["properties"]["table"] = table(false);
     schema["properties"]["from"] = json!({"oneOf":[
         {"type":"object","required":["kind","cell"],"additionalProperties":false,
@@ -278,6 +346,14 @@ pub(super) fn extend_query(schema: &mut Value) {
                 "description":"Discover accepted binding slots and confirmed groups on active accepted history, rejecting --draft. Omit target to list groups and pending slots without coordinates or tables. Pass exact target {name,group} to inspect source appearance and partition metadata (tile-local cell_bounds, drawing_aliases and surface_aliases) before identity_trial. Re-read pins after accepted edits, save_identity, identity_partition or restores. Re-verify pending slots with save_identity.",
                 "properties":{"op":{},"target":target}},
             "else":{"properties":{"target":legacy_target}}
+        }),
+        json!({
+            "if":{"properties":{"op":{"const":"identity_match"}}},
+            "then":{"required":["revision","matching"],"additionalProperties":false,
+                "description":"Read-only cross-action identity matcher on active accepted history (rejects --draft; check capabilities.identity_action_match). Matches one confirmed identity_catalog seed target to new destination {name,action,beat} slots without caller cells. Report returns entity_id, revision, generation, identity_id, target, ready, match_id, matches (each with method shared_frame|shared_tile|unique_patch and offset [dx,dy], or reason ambiguous|no_match|hidden|conflict|insufficient_context), and members ([{name,group}] excluding seed, including confirmed compatible exact aliases and new targets iff ready, otherwise []). Hidden drawings, ambiguity, no evidence, or partial aliases produce ready=false or an error and never write. Only when ready is true, commit atomically via identity_link with the same matching object, match_id, base_revision and base_generation, then re-read identity_catalog pins and pass members into identity_trial relay.",
+                "properties":{"op":{},"revision":revision(),"matching":{}},
+                "examples":[identity_match_example()]},
+            "else":{"not":{"required":["matching"]}}
         }),
     ]);
     extend_migration(schema, particle);
@@ -333,6 +409,7 @@ pub(super) fn extend_edit_modes(schema: &mut Value) {
             json!("identity_trial"),
             json!("identity_import"),
             json!("identity_partition"),
+            json!("identity_link"),
         ]);
     let props = &mut schema["properties"];
     props["base_generation"] = generation(
@@ -359,11 +436,13 @@ pub(super) fn extend_edit_modes(schema: &mut Value) {
         "type":"array","minItems":1,"items":import_region(),
         "description":"Nonempty region specs for identity_import. Group IDs must be unique per part and selected ink samples within a part must not overlap."
     });
+    props["matching"] = action_match();
+    props["match_id"] = match_id();
     props["identity_edit"] = world_identity_edit();
     schema["allOf"].as_array_mut().unwrap().extend([
         json!({
             "if":{"required":["base_generation"]},
-            "then":{"properties":{"mode":{"enum":["save_identity","restore_history","identity_trial","identity_partition"]}}}
+            "then":{"properties":{"mode":{"enum":["save_identity","restore_history","identity_trial","identity_partition","identity_link"]}}}
         }),
         json!({
             "if":{"anyOf":[{"required":["identity_id"]},{"required":["target"]}]},
@@ -396,6 +475,14 @@ pub(super) fn extend_edit_modes(schema: &mut Value) {
                 "description":"Replace one confirmed identity_catalog target {name,group} with at least two explicit groups forming an exact disjoint cover of its cells and particles. Other groups stay untouched; uses the same history and idempotency rules as save_identity.",
                 "properties":{"mode":{},"operation_id":{},"base_revision":{},"base_generation":{},"identity_id":{},"target":{},"groups":{}}},
             "else":{"not":{"required":["groups"]}}
+        }),
+        json!({
+            "if":{"properties":{"mode":{"const":"identity_link"}}},
+            "then":{"required":["operation_id","base_revision","base_generation","matching","match_id"],"additionalProperties":false,
+                "description":"Commit a ready identity_match report atomically in one new 1-based history.generation without creating a draft or overwriting existing or pending slots (check capabilities.identity_action_match). Recomputes an identical ready match against base_revision, base_generation and match_id, writes metadata-only bindings with the same outputs and idempotency rules as identity_partition, and never writes when hidden, ambiguous, conflicting, lacking evidence, or only partially aliased. After linking, re-read identity_catalog pins and pass report.members into identity_trial relay.",
+                "properties":{"mode":{},"operation_id":{},"base_revision":{},"base_generation":{},"matching":{},"match_id":{}},
+                "examples":[identity_link_example()]},
+            "else":{"not":{"anyOf":[{"required":["matching"]},{"required":["match_id"]}]}}
         }),
         json!({
             "if":{"properties":{"mode":{"const":"identity_import"}}},
@@ -564,7 +651,8 @@ fn identity_persistence_schemas_are_strict_and_preserve_legacy_queries() {
             "restore_history",
             "identity_trial",
             "identity_import",
-            "identity_partition"
+            "identity_partition",
+            "identity_link"
         ])
     );
     assert!(!query["properties"]["op"]["enum"]
@@ -818,7 +906,8 @@ fn identity_persistence_schemas_are_strict_and_preserve_legacy_queries() {
             "save_identity",
             "restore_history",
             "identity_trial",
-            "identity_partition"
+            "identity_partition",
+            "identity_link"
         ])
     );
     let pin_rule = edit_rules
@@ -1017,4 +1106,133 @@ fn world_identity_trial_and_draft_coverage_schemas_are_strict() {
         world_identity_rule["else"],
         json!({"not":{"required":["identity_edit"]}})
     );
+}
+
+#[test]
+fn identity_action_match_and_link_schemas_are_strict() {
+    let query = super::query_schema();
+    let ops = query["properties"]["op"]["enum"].as_array().unwrap();
+    assert!(ops.contains(&json!("identity_match")));
+    assert!(!ops.contains(&json!("identity_link")));
+    assert!(query["properties"].get("match_id").is_none());
+
+    let expected_matching = action_match();
+    assert_eq!(query["properties"]["matching"], expected_matching);
+    assert_eq!(expected_matching["type"], "object");
+    assert_eq!(
+        expected_matching["required"],
+        json!(["identity_id", "target", "destinations"])
+    );
+    assert_eq!(expected_matching["additionalProperties"], false);
+    assert_eq!(
+        expected_matching["properties"]["identity_id"]["pattern"],
+        "^[0-9a-f]{16}$"
+    );
+    assert_eq!(expected_matching["properties"]["target"], named_target());
+    let destinations = &expected_matching["properties"]["destinations"];
+    assert_eq!(destinations["type"], "array");
+    assert_eq!(destinations["minItems"], 1);
+    assert_eq!(destinations["uniqueItems"], true);
+    let dest_item = &destinations["items"];
+    assert_eq!(dest_item["type"], "object");
+    assert_eq!(dest_item["required"], json!(["name", "action", "beat"]));
+    assert_eq!(dest_item["additionalProperties"], false);
+    assert!(dest_item["properties"].get("cells").is_none());
+    assert_eq!(dest_item["properties"]["beat"]["type"], "integer");
+    assert_eq!(dest_item["properties"]["beat"]["minimum"], 0);
+
+    let match_rule = query["allOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["if"]["properties"]["op"]["const"] == "identity_match")
+        .unwrap();
+    assert_eq!(match_rule["then"]["additionalProperties"], false);
+    assert_eq!(
+        match_rule["then"]["required"],
+        json!(["revision", "matching"])
+    );
+    assert_eq!(
+        match_rule["then"]["properties"],
+        json!({"op":{},"revision":revision(),"matching":{}})
+    );
+    assert_eq!(match_rule["else"], json!({"not":{"required":["matching"]}}));
+    let match_desc = match_rule["then"]["description"].as_str().unwrap();
+    for term in [
+        "capabilities.identity_action_match",
+        "generation",
+        "match_id",
+        "shared_frame",
+        "shared_tile",
+        "unique_patch",
+        "ambiguous",
+        "no_match",
+        "hidden",
+        "conflict",
+        "insufficient_context",
+        "members",
+        "identity_link",
+        "relay",
+    ] {
+        assert!(match_desc.contains(term), "missing term {term}");
+    }
+    let match_examples = match_rule["then"]["examples"].as_array().unwrap();
+    assert_eq!(match_examples.len(), 1);
+    let parsed_match: voxlet_authoring::identity::ActionMatch =
+        serde_json::from_value(match_examples[0]["matching"].clone()).unwrap();
+    assert_eq!(parsed_match.identity_id, "fedcba9876543210");
+    assert_eq!(parsed_match.target.name, "seed");
+    assert_eq!(parsed_match.target.group, "g");
+    assert_eq!(parsed_match.destinations.len(), 1);
+    assert_eq!(parsed_match.destinations[0].name, "walk0");
+    assert_eq!(parsed_match.destinations[0].action, "walk");
+    assert_eq!(parsed_match.destinations[0].beat, 0);
+
+    let edit = super::edit_schema();
+    let modes = edit["properties"]["mode"]["enum"].as_array().unwrap();
+    assert!(modes.contains(&json!("identity_link")));
+    assert!(!modes.contains(&json!("identity_match")));
+    assert_eq!(edit["properties"]["matching"], expected_matching);
+    assert_eq!(edit["properties"]["match_id"]["pattern"], "^[0-9a-f]{16}$");
+
+    let link_rule = edit["allOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["if"]["properties"]["mode"]["const"] == "identity_link")
+        .unwrap();
+    assert_eq!(link_rule["then"]["additionalProperties"], false);
+    assert_eq!(
+        link_rule["then"]["required"],
+        json!([
+            "operation_id",
+            "base_revision",
+            "base_generation",
+            "matching",
+            "match_id"
+        ])
+    );
+    assert_eq!(
+        link_rule["then"]["properties"],
+        json!({"mode":{},"operation_id":{},"base_revision":{},"base_generation":{},"matching":{},"match_id":{}})
+    );
+    assert_eq!(
+        link_rule["else"],
+        json!({"not":{"anyOf":[{"required":["matching"]},{"required":["match_id"]}]}})
+    );
+    let link_desc = link_rule["then"]["description"].as_str().unwrap();
+    for term in [
+        "capabilities.identity_action_match",
+        "base_generation",
+        "match_id",
+        "identity_partition",
+        "report.members",
+        "relay",
+    ] {
+        assert!(link_desc.contains(term), "missing term {term}");
+    }
+    let link_examples = link_rule["then"]["examples"].as_array().unwrap();
+    assert_eq!(link_examples.len(), 1);
+    let _: voxlet_authoring::repository::Command =
+        serde_json::from_value(link_examples[0].clone()).unwrap();
 }

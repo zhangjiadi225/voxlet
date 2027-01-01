@@ -103,6 +103,9 @@ impl Index {
             | Request::IdentityPartition {
                 base_generation, ..
             }
+            | Request::IdentityLink {
+                base_generation, ..
+            }
             | Request::IdentityTrial {
                 base_generation, ..
             }
@@ -282,6 +285,16 @@ impl Index {
                 let base = current.reopen_for_edit(root, &doc)?;
                 bindings.partition(identity_id, target, groups, &doc, &base)?;
                 accept_metadata_snapshot(&mut index, root, request_id, &current, Some(&bindings))?
+            }
+            Request::IdentityLink {
+                matching, match_id, ..
+            } => {
+                let bindings = active_bindings(&index, root, &current)?
+                    .ok_or("no accepted identity bindings exist for this revision")?;
+                let doc = current.source(root)?;
+                let base = current.reopen_for_edit(root, &doc)?;
+                let next = matching.apply(&doc, &base, &bindings, match_id)?;
+                accept_metadata_snapshot(&mut index, root, request_id, &current, Some(&next))?
             }
             Request::Accept { review, .. } => {
                 let mut entry = existing.ok_or("missing draft")?;

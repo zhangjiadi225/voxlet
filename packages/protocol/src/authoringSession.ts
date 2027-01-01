@@ -30,6 +30,9 @@ export function checkAuthoringCommand(opened: VoxletSessionOpened, step: VoxletS
   if (step.op === 'identity_partition' && !caps?.identity_partition) {
     throw new Error('Update the Voxlet compiler to partition saved identities');
   }
+  if ((step.op === 'identity_match' || step.op === 'identity_link') && !caps?.identity_action_match) {
+    throw new Error('Update the Voxlet compiler to match saved identities across actions');
+  }
   if (step.op === 'identity_catalog' && !caps?.identity_trial?.length) {
     throw new Error('Update the Voxlet compiler to inspect saved identity targets');
   }

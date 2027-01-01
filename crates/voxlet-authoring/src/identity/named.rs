@@ -2,9 +2,10 @@
 mod relay;
 
 use super::{Bindings, Group, Links, Selection, Table};
-use crate::{guard::Mutation, shape_math::form::FormTrace};
+use crate::{guard::Mutation, playback::Particle, shape_math::form::FormTrace};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use voxlet_compiler::entity::{Compilation, Document};
 
 pub(crate) type PlannedEdit = (Vec<Mutation>, Value, Vec<FormTrace>);
@@ -527,12 +528,32 @@ fn uniform_rgb(mut colors: impl Iterator<Item = [u8; 3]>) -> Option<[u8; 3]> {
     colors.all(|rgb| rgb == first).then_some(first)
 }
 
-fn format_aliases(aliases: &[NamedTarget]) -> String {
+pub(super) fn format_aliases(aliases: &[NamedTarget]) -> String {
     aliases
         .iter()
         .map(|alias| format!("{}/{}", alias.name, alias.group))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// Build a reusable exact-set matcher over signed-zero-normalized particle addresses.
+pub(super) fn same_particle_set<'a>(
+    expected: &'a [Particle],
+) -> impl Fn(&'a [Particle]) -> bool + 'a {
+    let expected: BTreeSet<_> = expected
+        .iter()
+        .map(super::migration::particle_address)
+        .collect();
+    move |actual: &'a [Particle]| {
+        if actual.len() != expected.len() {
+            return false;
+        }
+        let actual: BTreeSet<_> = actual
+            .iter()
+            .map(super::migration::particle_address)
+            .collect();
+        actual == expected
+    }
 }
 
 #[cfg(test)]

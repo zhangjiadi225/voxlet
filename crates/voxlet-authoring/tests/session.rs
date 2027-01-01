@@ -154,6 +154,7 @@ fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_ass
         "runtime_capabilities":{"rig_drivers":true,"sparse_morph":true,"discrete_appearance":true,
             "calibration":true,"calibration_deviation":true,"guarded_proposal":true},
         "identity":["grid","groups"],
+        "identity_action_match":true,
         "identity_draft":true,
         "identity_form_coverage":true,
         "identity_form_nearest":true,

@@ -2,6 +2,7 @@
 mod cells;
 mod drawing;
 mod topology;
+pub use cells::SourceDrawing;
 pub use drawing::{DrawingChange, DrawingEdit};
 
 use super::{

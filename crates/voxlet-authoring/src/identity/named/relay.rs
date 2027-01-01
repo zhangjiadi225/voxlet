@@ -1,8 +1,8 @@
 //! Cross-action color relay across confirmed targets sharing one physical surface region.
-use super::{format_aliases, resolve_target, NamedTarget};
+use super::{format_aliases, resolve_target, same_particle_set, NamedTarget};
 use crate::{
     guard::Mutation,
-    identity::{impact, migration, surface, Bindings, Selection, Table},
+    identity::{impact, surface, Bindings, Selection, Table},
     playback::Particle,
     shape_math::charge_edit_bytes,
 };
@@ -208,6 +208,9 @@ fn check_matching_particles<'a>(
         return Err("relay requires a nonempty particle set".into());
     };
     let primary = &primary.group.particles;
+    if primary.is_empty() {
+        return Err("relay requires a nonempty particle set".into());
+    }
     // Charge for the primary address set plus one comparison set in flight.
     charge_edit_bytes(
         remaining,
@@ -216,21 +219,9 @@ fn check_matching_particles<'a>(
             .saturating_mul(2)
             .saturating_mul(size_of::<Particle>()),
     )?;
-    let expected: BTreeSet<_> = primary.iter().map(migration::particle_address).collect();
-    if expected.is_empty() {
-        return Err("relay requires a nonempty particle set".into());
-    }
+    let matches_primary = same_particle_set(primary);
     for other in selections {
-        if other.group.particles.len() != expected.len() {
-            return Err("relay members must bind the exact same physical particle set".into());
-        }
-        let actual: BTreeSet<_> = other
-            .group
-            .particles
-            .iter()
-            .map(migration::particle_address)
-            .collect();
-        if actual != expected {
+        if !matches_primary(&other.group.particles) {
             return Err("relay members must bind the exact same physical particle set".into());
         }
     }

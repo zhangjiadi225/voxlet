@@ -18,7 +18,10 @@ impl<'a> Scope<'a> {
         particles: impl IntoIterator<Item = &'a Particle>,
         mut on_hit: impl FnMut(&str, &str, bool, bool),
     ) {
-        if self.bindings.tables.len() <= 1 {
+        let tables = &self.bindings.tables;
+        // Return before allocating sets when no other confirmed slot exists; a proposed slot
+        // name is not in `tables`, so a single existing table is still checked against it.
+        if tables.is_empty() || (tables.len() == 1 && tables.contains_key(&self.target.name)) {
             return;
         }
         let cells: BTreeSet<[u16; 2]> = cells.into_iter().collect();
@@ -137,6 +140,33 @@ pub(super) fn aliases(
         },
     );
     (drawing, surface)
+}
+
+/// Whether any other confirmed group shares a bound 2D cell on the same effective drawing beat.
+pub(super) fn has_drawing_overlap(
+    doc: &Document,
+    bindings: &Bindings,
+    target: &NamedTarget,
+    table: &Table,
+    group: &Group,
+) -> bool {
+    let mut found = false;
+    let scope = Scope {
+        doc,
+        bindings,
+        target,
+        table,
+    };
+    scope.visit_overlaps(
+        group.cells.iter().copied(),
+        std::iter::empty(),
+        |_, _, hits_cells, _| {
+            if hits_cells {
+                found = true;
+            }
+        },
+    );
+    found
 }
 
 /// Partition metadata for focused catalog inspection: tile-local cell bounds and domain aliases.
