@@ -23,6 +23,7 @@ _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _ROOT_REQUIRED = ("version", "size")
 _ROOT_OPTIONAL = (
     "sha256",
+    "expression_profile",
     "local",
     "step",
     "parts",
@@ -227,6 +228,43 @@ def _validate_used_channels(
         raise ValueError(f"unused channels with no active driver: {', '.join(unused)}")
 
 
+_MAX_PROFILE_ERRORS = 16
+
+
+def _validate_expression_profile(
+    profile: Any,
+    channels: dict[str, list[float]],
+    presets: dict[str, dict[str, float]],
+    visemes: dict[str, dict[str, float]],
+    springs: list[dict[str, Any]],
+) -> None:
+    if __package__ and "." in __package__:
+        from ..quality.portrait import PROFILE, check_portrait
+    else:
+        from quality.portrait import PROFILE, check_portrait
+
+    if not isinstance(profile, str) or profile != PROFILE:
+        raise ValueError(f"unsupported expression_profile {profile!r} (expected {PROFILE!r})")
+
+    findings = check_portrait(
+        {"channels": channels, "presets": presets, "visemes": visemes, "springs": springs}
+    )
+    errors = [item for item in findings if item.get("severity") == "error"]
+    if not errors:
+        return
+
+    total = len(errors)
+    shown = errors[:_MAX_PROFILE_ERRORS]
+    lines = [
+        f"expression_profile '{PROFILE}' failed with {total} error{'s' if total != 1 else ''}:",
+        *(f"- [{item['code']}] {item['message']} (hint: {item['hint']})" for item in shown),
+    ]
+    omitted = total - len(shown)
+    if omitted > 0:
+        lines.append(f"... and {omitted} more error{'s' if omitted != 1 else ''} omitted")
+    raise ValueError("\n".join(lines))
+
+
 def compile_recipe(
     path: Path,
     assets_dir: Path,
@@ -269,6 +307,8 @@ def compile_recipe(
     presets = _parse_value_map("preset", doc.get("presets", {}), channels)
     visemes = _parse_value_map("viseme", doc.get("visemes", {}), channels)
     springs = _parse_springs(doc.get("springs", []), channels)
+    if "expression_profile" in doc:
+        _validate_expression_profile(doc["expression_profile"], channels, presets, visemes, springs)
 
     components_raw = doc.get("components", [])
     if not isinstance(components_raw, list):

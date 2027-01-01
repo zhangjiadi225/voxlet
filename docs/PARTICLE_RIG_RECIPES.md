@@ -60,6 +60,14 @@ Use a new or empty output directory. The inspector validates the rig with `voxle
 
 Correct wrongly assigned pixels in the source contours or masks. Recompile to a new output and inspect the result. For a local occlusion that must keep the existing part assignments, use the `blink` component's `protect_paths` or `erase_paths`.
 
+After `inspect_parts.py`, run the generic [rig quality check](./PARTICLE_RIG_QUALITY.md) on the compiled asset without `--profile`.
+
+```bash
+python3 scripts/authoring/rig/inspect_quality.py INPUT.vxrig NEW_DIR --play PLAY.jsonl --sweep
+```
+
+For any rig, pass `--landmarks FILE` to check ownership against independently verified points. Image edges alone can only suggest where to inspect. Add `--profile portrait-v1` when the rig uses the shared portrait controls.
+
 ## Top-Level Keys
 
 Every recipe root is a UTF-8 JSON object (max 16 MiB). Unknown keys, duplicate keys, non-finite numbers, booleans passed as numbers, external file references, executable code, and raw binary `fields` or `overlays` fail validation.
@@ -77,6 +85,7 @@ Every recipe root is a UTF-8 JSON object (max 16 MiB). Unknown keys, duplicate k
 | `visemes` | No | object | `{}` | Map of name to `{ channel: value }` within channel `[lo, hi]` |
 | `springs` | No | array | `[]` | List of spring objects (max 4096) |
 | `components` | No | array | `[]` | List of flat component objects with `"type"` |
+| `expression_profile` | No | string | Omit | `"portrait-v1"` only (authoring-time contract, omitted from `.vxrig`). Conflicts fail validation without rewriting values. See [rig quality checks](./PARTICLE_RIG_QUALITY.md) |
 
 ## Coordinates, `local`, `box`, and Budgets
 
@@ -392,7 +401,20 @@ Every curve needs at least 3 strictly distinct `[x, y]` points evaluated as a na
 - `lash_width` (optional, float `1.0..16.0` px, default `4.9`) base half-width of the upper lash stroke.
 - `crease_opacity` (requires `crease`, float `0.0..1.0`, default `0.46`) opacity of the moving crease stroke.
 - `wings` (optional, `object[]`, default `[]`) outer-corner lash flicks extending outward from the upper lash. Each item requires `length` (`1.0..60.0` px) and `lift` (`-40.0..40.0` px, negative curls upward), with optional `u` (`0.0..0.5`, default `0.03` along the lash from outer corner), `width` (`0.3..15.0` px, default `max(2.0, 0.5 * lash_width)`), and `joy_lift` (`-20.0..20.0` px, default `-2.5`).
-- `outer_boundary` (optional, object) reconstructs a contrasting edge such as a hairline behind the erased outer lash. Requires `polyline` (`>= 2` `[x, y]` points), `outer_color` (RGB), and `edge_color` (RGB), with optional `edge_width` (`0.1..10.0`, default `1.45`), `feather` (`0.1..5.0`, default `0.9`), `end_fade` (`0.0..40.0`, default `6.0`), and `max_outer` (`1.0..100.0`, default `40.0`).
+- `outer_boundary` (optional, object) reconstructs a contrasting edge such as a hairline behind the erased outer lash. Requires `polyline` (`>= 2` `[x, y]` points), `outer_color` (RGB), and `edge_color` (RGB), with optional `edge_width` (`0.1..10.0`, default `1.45`), `feather` (`0.1..5.0`, default `0.9`), `end_fade` (`0.0..40.0`, default `6.0`), `max_outer` (`1.0..100.0`, default `40.0`), and `texture_guides`.
+  - `texture_guides` (optional, `[[[nx0, ny0], [fx0, fy0]], [[nx1, ny1], [fx1, fy1]]]`) replaces the solid `outer_color` fill with interpolated source texture sampled from intact regions above and below the erased outer lash. Omitting it preserves the legacy solid `outer_color` default and unchanged binary output.
+  - Both guides use finite, in-canvas absolute pixel coordinates ordered top-to-bottom along the eye's local `N` axis (`near` points strictly increasing in `N`), each running from the near-face side to the away-from-face side along local `-S` with a `-S` projection width `>= 1` px (tilted lines are allowed).
+  - Samples are bilinearly read along each guide and blended across the erased band before the existing feather, edge, occlusion, and protection passes. Transparent samples fall back to `outer_color` weighted by their own alpha without leaking transparent RGB.
+  - Use this when textured hair or patterned background behind the outer lash would otherwise flatten into a solid triangle (while `protect_parts` alone would leave dark lash spikes). Keep guides short and use `protect_paths` to shield unrelated artwork outside the patch.
+  - Check half-blink and closed-eye frames for both eyes with `rig-live` to confirm continuous texture, clean outer edges, and no leftover lash spikes or bleed, because `render-qa` renders neutral still frames only.
+
+Merge this property into an existing `outer_boundary` object.
+
+```json
+{
+  "texture_guides": [[[214, 152], [204, 150]], [[214, 196], [204, 198]]]
+}
+```
 
 #### Colors and Sampling
 

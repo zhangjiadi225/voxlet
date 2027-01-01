@@ -83,7 +83,7 @@ python3 scripts/authoring/rig assets \
 - With `--motion`, `motion.json` must contain `{"spec": { ... }, "payload": "motion.bin"}`, where `spec` is the native `.vxrig` JSON header object and `motion.bin` stores only the motion payload (excluding base RGBA and `u16le` owners); internal offsets in `spec` remain relative to the full payload. `asset`, `size`, and `parts` must match the layers.
 - The builder runs `voxlet check` on a staged file before atomically replacing `--out`.
 
-For a color map and part counts, [inspect the assigned parts](./PARTICLE_RIG_RECIPES.md#check-the-assigned-parts) directly from the compiled file.
+For a color map and part counts, [inspect the assigned parts](./PARTICLE_RIG_RECIPES.md#check-the-assigned-parts) directly from the compiled file. For annotation, expression, and deformation checks, see [particle rig quality](./PARTICLE_RIG_QUALITY.md).
 
 ### Export Motion for Reuse
 
