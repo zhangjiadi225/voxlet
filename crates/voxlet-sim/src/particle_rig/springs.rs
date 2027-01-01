@@ -39,6 +39,18 @@ struct CompiledSpring {
     terms: Vec<CompiledTerm>,
 }
 
+/// Serializable snapshot of the minimal persistent dynamical state needed to
+/// resume [`Dynamics`] deterministically after recompiling from a [`Spec`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DynamicsState {
+    initialized: bool,
+    x: Vec<u64>,
+    v: Vec<u64>,
+    prev_sig: Vec<u64>,
+    prev_vel: Vec<u64>,
+}
+
 /// Stateful second-order coupled spring solver with double-precision internal integration.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Dynamics {
@@ -58,6 +70,89 @@ pub(super) struct Dynamics {
 }
 
 impl Dynamics {
+    /// Captures a bit-exact snapshot of the persistent dynamical state.
+    pub(super) fn snapshot(&self) -> DynamicsState {
+        if !self.initialized {
+            return DynamicsState {
+                initialized: false,
+                x: Vec::new(),
+                v: Vec::new(),
+                prev_sig: Vec::new(),
+                prev_vel: Vec::new(),
+            };
+        }
+
+        DynamicsState {
+            initialized: true,
+            x: self.x.iter().copied().map(f64::to_bits).collect(),
+            v: self.v.iter().copied().map(f64::to_bits).collect(),
+            prev_sig: self.prev_sig.iter().copied().map(f64::to_bits).collect(),
+            prev_vel: self.prev_vel.iter().copied().map(f64::to_bits).collect(),
+        }
+    }
+
+    /// Recompiles spring topology from `spec` and restores validated dynamical state.
+    pub(super) fn restore(spec: &Spec, state: DynamicsState) -> Result<Self, String> {
+        if !state.initialized {
+            if !state.x.is_empty()
+                || !state.v.is_empty()
+                || !state.prev_sig.is_empty()
+                || !state.prev_vel.is_empty()
+            {
+                return Err(
+                    "uninitialized dynamics state must have empty x, v, prev_sig, and prev_vel"
+                        .to_string(),
+                );
+            }
+            return Ok(Self::default());
+        }
+
+        if spec.springs.is_empty() {
+            return Err(
+                "initialized dynamics state is invalid for a spec without springs".to_string(),
+            );
+        }
+
+        let mut dynamics = Self::default();
+        dynamics.compile(spec);
+
+        let expected_springs = dynamics.springs.len();
+        let expected_signals = dynamics.signals.len();
+
+        if state.x.len() != expected_springs {
+            return Err(format!(
+                "dynamics x length {} does not match spec spring count {expected_springs}",
+                state.x.len()
+            ));
+        }
+        if state.v.len() != expected_springs {
+            return Err(format!(
+                "dynamics v length {} does not match spec spring count {expected_springs}",
+                state.v.len()
+            ));
+        }
+        if state.prev_sig.len() != expected_signals {
+            return Err(format!(
+                "dynamics prev_sig length {} does not match spec signal count {expected_signals}",
+                state.prev_sig.len()
+            ));
+        }
+        if state.prev_vel.len() != expected_signals {
+            return Err(format!(
+                "dynamics prev_vel length {} does not match spec signal count {expected_signals}",
+                state.prev_vel.len()
+            ));
+        }
+
+        dynamics.x = decode_finite_vec("x", &state.x)?;
+        dynamics.v = decode_finite_vec("v", &state.v)?;
+        dynamics.prev_sig = decode_finite_vec("prev_sig", &state.prev_sig)?;
+        dynamics.prev_vel = decode_finite_vec("prev_vel", &state.prev_vel)?;
+        dynamics.initialized = true;
+
+        Ok(dynamics)
+    }
+
     /// Advances spring dynamics by `dt` seconds using dense pose controls and wind,
     /// returning additive channel deltas keyed only by configured springs.
     pub(super) fn advance(&mut self, spec: &Spec, pose: &Values, wind: f32, dt: f32) -> Values {
@@ -271,6 +366,18 @@ fn clean_zero(val: f32) -> f32 {
     }
 }
 
+fn decode_finite_vec(label: &str, bits: &[u64]) -> Result<Vec<f64>, String> {
+    let mut out = Vec::with_capacity(bits.len());
+    for (idx, &raw) in bits.iter().enumerate() {
+        let val = f64::from_bits(raw);
+        if !val.is_finite() {
+            return Err(format!("dynamics {label}[{idx}] must be finite"));
+        }
+        out.push(val);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -406,5 +513,236 @@ mod tests {
         assert_eq!(step_count(f64::from(1.0_f32 / 120.0_f32) + 1e-5), 2);
         assert_eq!(step_count(f64::from(1.0_f32 / 60.0_f32) + 1e-5), 3);
         assert_eq!(step_count(f64::from(1.0_f32 / 30.0_f32) + 1e-5), 5);
+    }
+
+    fn coupled_test_spec() -> Spec {
+        test_spec(vec![
+            Spring {
+                channel: "s0".to_string(),
+                omega: 8.5,
+                zeta: 0.35,
+                terms: vec![
+                    Term {
+                        source: "$wind".to_string(),
+                        order: 0,
+                        absolute: false,
+                        gain: 0.75,
+                    },
+                    Term {
+                        source: "in0".to_string(),
+                        order: 1,
+                        absolute: false,
+                        gain: -0.25,
+                    },
+                    Term {
+                        source: "in0".to_string(),
+                        order: 2,
+                        absolute: false,
+                        gain: -0.02,
+                    },
+                ],
+            },
+            Spring {
+                channel: "s1".to_string(),
+                omega: 10.0,
+                zeta: 0.3,
+                terms: vec![
+                    Term {
+                        source: "s0".to_string(),
+                        order: 0,
+                        absolute: true,
+                        gain: 0.5,
+                    },
+                    Term {
+                        source: "s0".to_string(),
+                        order: 1,
+                        absolute: true,
+                        gain: 0.05,
+                    },
+                ],
+            },
+        ])
+    }
+
+    fn assert_values_bit_equal(lhs: &Values, rhs: &Values) {
+        assert_eq!(lhs.len(), rhs.len());
+        for (key, &lval) in lhs {
+            let rval = rhs.get(key).copied().expect("missing channel in rhs");
+            assert_eq!(
+                lval.to_bits(),
+                rval.to_bits(),
+                "channel {key} mismatch: {lval} vs {rval}"
+            );
+        }
+    }
+
+    #[test]
+    fn snapshot_restore_matches_next_advances_bit_for_bit() {
+        let spec = coupled_test_spec();
+        let mut live = Dynamics::default();
+        let mut pose = Values::new();
+        pose.insert("in0".to_string(), 0.0);
+
+        let _ = live.advance(&spec, &pose, 0.2, 1.0 / 60.0);
+        pose.insert("in0".to_string(), 0.55);
+        let _ = live.advance(&spec, &pose, -0.35, 1.0 / 30.0);
+        pose.insert("in0".to_string(), -0.25);
+        let _ = live.advance(&spec, &pose, 0.8, 1.0 / 60.0);
+
+        let snapshot = live.snapshot();
+        let encoded = serde_json::to_string(&snapshot).expect("serialize dynamics snapshot");
+        let decoded: DynamicsState =
+            serde_json::from_str(&encoded).expect("deserialize dynamics snapshot");
+        assert_eq!(decoded, snapshot);
+
+        let mut restored = Dynamics::restore(&spec, decoded).expect("restore dynamics");
+
+        // Verify dt=0 readback and multiple subsequent dynamic steps match bit-for-bit.
+        let zero_dt_live = live.advance(&spec, &pose, 0.8, 0.0);
+        let zero_dt_restored = restored.advance(&spec, &pose, 0.8, 0.0);
+        assert_values_bit_equal(&zero_dt_live, &zero_dt_restored);
+
+        let steps = [
+            (0.4_f32, -0.6_f32, 1.0_f32 / 60.0),
+            (-0.7_f32, 0.9_f32, 1.0_f32 / 30.0),
+            (0.1_f32, 0.0_f32, 1.0_f32 / 24.0),
+        ];
+        for (in0, wind, dt) in steps {
+            pose.insert("in0".to_string(), in0);
+            let out_live = live.advance(&spec, &pose, wind, dt);
+            let out_restored = restored.advance(&spec, &pose, wind, dt);
+            assert_values_bit_equal(&out_live, &out_restored);
+        }
+    }
+
+    #[test]
+    fn snapshot_restore_uninitialized_preserves_first_step() {
+        let spec = coupled_test_spec();
+        let mut live = Dynamics::default();
+        let snapshot = live.snapshot();
+        let encoded = serde_json::to_string(&snapshot).expect("serialize uninitialized");
+        let decoded: DynamicsState =
+            serde_json::from_str(&encoded).expect("deserialize uninitialized");
+
+        let mut restored = Dynamics::restore(&spec, decoded).expect("restore uninitialized");
+
+        let mut pose = Values::new();
+        pose.insert("in0".to_string(), 0.75);
+        let out_live = live.advance(&spec, &pose, 0.5, 1.0 / 60.0);
+        let out_restored = restored.advance(&spec, &pose, 0.5, 1.0 / 60.0);
+        assert_values_bit_equal(&out_live, &out_restored);
+
+        // Also allow restoring an uninitialized snapshot against a springless spec.
+        let empty_spec = test_spec(Vec::new());
+        let empty_restored = Dynamics::restore(&empty_spec, snapshot).expect("restore empty spec");
+        assert!(!empty_restored.initialized);
+    }
+
+    #[test]
+    fn restore_rejects_malformed_and_invalid_states() {
+        let spec = coupled_test_spec();
+        let empty_spec = test_spec(Vec::new());
+
+        // Unknown JSON field must be rejected.
+        assert!(serde_json::from_str::<DynamicsState>(
+            r#"{"initialized":false,"x":[],"v":[],"prev_sig":[],"prev_vel":[],"extra":1}"#
+        )
+        .is_err());
+
+        // Uninitialized state with non-empty arrays must be rejected.
+        let bad_uninit = DynamicsState {
+            initialized: false,
+            x: vec![0.0_f64.to_bits()],
+            v: Vec::new(),
+            prev_sig: Vec::new(),
+            prev_vel: Vec::new(),
+        };
+        assert!(Dynamics::restore(&spec, bad_uninit).is_err());
+
+        // Initialized state for a spec with no springs must be rejected.
+        let init_for_empty = DynamicsState {
+            initialized: true,
+            x: Vec::new(),
+            v: Vec::new(),
+            prev_sig: Vec::new(),
+            prev_vel: Vec::new(),
+        };
+        assert!(Dynamics::restore(&empty_spec, init_for_empty).is_err());
+
+        // Build a valid initialized snapshot and perturb length / finiteness.
+        let mut live = Dynamics::default();
+        let pose = Values::new();
+        let _ = live.advance(&spec, &pose, 0.3, 1.0 / 60.0);
+        let valid = live.snapshot();
+
+        let mut short_x = valid.clone();
+        short_x.x.pop();
+        assert!(Dynamics::restore(&spec, short_x).is_err());
+
+        let mut long_v = valid.clone();
+        long_v.v.push(0.0_f64.to_bits());
+        assert!(Dynamics::restore(&spec, long_v).is_err());
+
+        let mut short_prev_sig = valid.clone();
+        short_prev_sig.prev_sig.pop();
+        assert!(Dynamics::restore(&spec, short_prev_sig).is_err());
+
+        let mut long_prev_vel = valid.clone();
+        long_prev_vel.prev_vel.push(0.0_f64.to_bits());
+        assert!(Dynamics::restore(&spec, long_prev_vel).is_err());
+
+        for non_finite in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let bits = non_finite.to_bits();
+
+            let mut bad_x = valid.clone();
+            bad_x.x[0] = bits;
+            assert!(Dynamics::restore(&spec, bad_x).is_err());
+
+            let mut bad_v = valid.clone();
+            bad_v.v[0] = bits;
+            assert!(Dynamics::restore(&spec, bad_v).is_err());
+
+            let mut bad_sig = valid.clone();
+            bad_sig.prev_sig[0] = bits;
+            assert!(Dynamics::restore(&spec, bad_sig).is_err());
+
+            let mut bad_vel = valid.clone();
+            bad_vel.prev_vel[0] = bits;
+            assert!(Dynamics::restore(&spec, bad_vel).is_err());
+        }
+    }
+
+    #[test]
+    fn high_frequency_undamped_spring_stays_bounded() {
+        let spec = test_spec(vec![Spring {
+            channel: "s0".to_string(),
+            omega: 300.0,
+            zeta: 0.0,
+            terms: vec![Term {
+                source: "$wind".to_string(),
+                order: 0,
+                absolute: false,
+                gain: 1.0,
+            }],
+        }]);
+        let mut dyn_state = Dynamics::default();
+        let pose = Values::new();
+
+        for _ in 0..240 {
+            let out = dyn_state.advance(&spec, &pose, 1.0, 1.0 / 120.0);
+            let val = out["s0"];
+            assert!(val.is_finite(), "spring output became non-finite: {val}");
+            assert!(val.abs() <= 1.0, "spring output exceeded tanh bound: {val}");
+        }
+        assert!(
+            dyn_state.x[0].is_finite() && dyn_state.x[0].abs() <= 2.0,
+            "spring position diverged: {}",
+            dyn_state.x[0]
+        );
+        assert!(
+            dyn_state.v[0].is_finite(),
+            "spring velocity diverged: {}",
+            dyn_state.v[0]
+        );
     }
 }

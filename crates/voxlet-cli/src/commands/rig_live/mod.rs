@@ -1,5 +1,6 @@
 //! Live interactive NDJSON session for deformable particle rigs (`voxlet rig-live`).
 
+mod edit;
 mod files;
 mod render;
 #[cfg(test)]
@@ -389,6 +390,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .map_err(|e| format!("failed flushing stdout: {e}"))?;
     }
     Ok(())
+}
+
+/// Runs the interactive live particle rig editing session (`voxlet rig-edit`).
+pub(super) fn run_edit(args: &[String]) -> Result<(), String> {
+    edit::run(args)
 }
 
 /// Reads the current RGB of a pixel key for lightweight paint rollback.

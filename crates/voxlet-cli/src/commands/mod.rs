@@ -300,6 +300,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         run: rig_live::run,
     },
     CommandSpec {
+        name: "rig-edit",
+        category: "export",
+        usage: "rig-edit <asset.vxrig> --out <dir>",
+        summary: "Run an interactive NDJSON live particle rig editing session over stdin/stdout",
+        examples: &["voxlet rig-edit character.vxrig --out target/edit"],
+        run: rig_live::run_edit,
+    },
+    CommandSpec {
         name: "mcp",
         category: "export",
         usage: "mcp",
